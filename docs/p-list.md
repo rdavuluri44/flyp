@@ -25,7 +25,7 @@ report and open a pull request in the public repository. Finished items are clos
 
 ## Priority order
 
-1. P1, P2 (repository setup)
+1. P3 (waits for the choice of what to build first)
 
 <!-- APP-INDEX-BEGIN -->
 ## Work lists by app
@@ -36,12 +36,11 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 2 | 2 |
+| General | [pending/general.md](p-list/general.md) | 1 | 1 |
 
 ## All P items (index)
 
 | P | Title | App | Also touches | State |
 |---|---|---|---|---|
-| P1 | Public working agreements in AGENTS.md | [General](p-list/general.md) | none | in progress |
-| P2 | Repository checks and records | [General](p-list/general.md) | none | in progress |
+| P3 | System pieces that come with the first deployment | [General](p-list/general.md) | none | blocked |
 <!-- APP-INDEX-END -->

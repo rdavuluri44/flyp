@@ -11,3 +11,5 @@ here so its number is never reused. To reopen work, add a new item with a new nu
 
 | P | Title | App | Outcome | Date | Reason |
 |---|---|---|---|---|---|
+| P1 | Public working agreements in AGENTS.md | general | completed | 2026-12-05 | Merged 5 December 2026 (pull request 2); nothing to deploy |
+| P2 | Repository checks and records | general | completed | 2026-12-05 | Merged 5 December 2026 (pull request 2); the rest is P3 |
