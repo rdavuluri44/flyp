@@ -1,0 +1,32 @@
+{
+  "note": "What tools/upstream_watch.py follows. 'reviewed' is the newest release we have looked at (not always the one we run); 'licence_sha' is the Git id of the licence file as we read it; 'advisories' lists the ones reviewed, each with its disposition in docs/open-source.json.",
+  "sources": {
+    "actions-checkout": {
+      "github": "actions/checkout",
+      "version": "7.0.1",
+      "pin": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "reviewed": "v7.0.1",
+      "releases": "releases",
+      "licence_sha": "a67dca8b4f65d6bd351f6b1e333ce2cd84d843a5",
+      "advisories": []
+    },
+    "actions-setup-python": {
+      "github": "actions/setup-python",
+      "version": "7.1.0",
+      "pin": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+      "reviewed": "v7.1.0",
+      "releases": "releases",
+      "licence_sha": "a426ef259d6c5d705e9c1405075c3b318093c65e",
+      "advisories": []
+    },
+    "cpython": {
+      "github": "python/cpython",
+      "version": "3.14.10",
+      "reviewed": "v3.15.2",
+      "releases": "tags",
+      "licence_sha": "20cf39097c68baa17cc566b64e76d34ebf034044",
+      "osv": "https://github.com/python/cpython",
+      "advisories": ["CVE-2026-124249"]
+    }
+  }
+}

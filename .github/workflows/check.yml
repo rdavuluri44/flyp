@@ -16,7 +16,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.14'
+          python-version: '3.14.10'
       - name: Client identity stays private
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -39,6 +39,7 @@ jobs:
             python tools/check_decisions_documented.py
           fi
       - run: python tools/check_repository.py
+      - run: python tools/open_source.py check
       - run: python tools/run_unit_tests.py
       - name: Another author's work only with its own acceptance
         # Last, and also after a failed step, so the tests above always run and report while outside work waits for

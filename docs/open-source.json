@@ -1,0 +1,48 @@
+{
+  "note": "Every open-source project we use, borrow code from or evaluate. Edit here; tools/open_source.py renders the README acknowledgements and docs/open-source.md and checks this list against the upstream watch. Licences as read on 5 December 2026.",
+  "projects": [
+    {
+      "name": "actions/checkout",
+      "repo": "https://github.com/actions/checkout",
+      "licence": "MIT",
+      "used_in": ["pull request checks", "upstream watch"],
+      "status": "adopted",
+      "watch": ["actions-checkout"],
+      "note": "No advisories shown on 5 December 2026"
+    },
+    {
+      "name": "actions/setup-python",
+      "repo": "https://github.com/actions/setup-python",
+      "licence": "MIT",
+      "used_in": ["pull request checks", "upstream watch"],
+      "status": "adopted",
+      "watch": ["actions-setup-python"],
+      "note": "No advisories shown on 5 December 2026"
+    },
+    {
+      "name": "CPython",
+      "repo": "https://github.com/python/cpython",
+      "licence": "PSF-2.0",
+      "used_in": ["repository tools"],
+      "status": "adopted",
+      "watch": ["cpython"],
+      "note": "3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026: not affected, our tools keep no cookies. 3.15 not taken up yet"
+    },
+    {
+      "name": "ERPNext integrations (the maintainers' own)",
+      "repo": "https://github.com/rdavuluri44/erpnext_drive_integrations",
+      "licence": "AGPL-3.0-or-later",
+      "used_in": ["tools", "tests", "branding"],
+      "status": "borrowed",
+      "not_watched": "our own code, copied once"
+    },
+    {
+      "name": "Forgejo",
+      "repo": "https://codeberg.org/forgejo/forgejo",
+      "licence": "to verify",
+      "used_in": ["P4"],
+      "status": "evaluating",
+      "note": "Recorded as the alternative for code hosting and checks; not examined"
+    }
+  ]
+}
