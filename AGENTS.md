@@ -1,6 +1,29 @@
-# Flyp: instructions for people and agents
+# Mandatory development and release policy
 
-Flyp is a personal productivity stack, in its first days.
+This applies to every contributor and automation working on Flyp, a personal productivity stack.
+
+1. Implement and commit the change on a branch in this repository (a fork for outside contributors) and open a pull
+   request. The checks must pass.
+2. Once Flyp has a test environment: deploy that branch there, validate it, and record the tested commit, results
+   and limits in the pull request. An unavailable or failing test environment blocks production.
+3. Only then does the owner merge to `main`.
+4. Production receives that same tested content from `main`, never from a branch, with a rollback point and the
+   exact revision recorded.
+
+Do not develop directly in production, deploy uncommitted changes or copy undocumented patches into production.
+Flyp has no test or production environment yet.
+
+# Working agreements for every agent
+
+The public part of the owner's working agreements is copied in full at the end of this file and binds everyone who
+works here. It is generated from the owner's master and is never edited here.
+
+# Branding and client identity
+
+- The Unformat branding in `branding/` is public and the default look; deployments replace it.
+- A client's identity is never in this repository: names in any form, logos, domains, mail addresses, people,
+  documents or data. `tools/check_client_identity.py` runs on every push and pull request; the repository holds only
+  fingerprints.
 
 <!-- owner-working-agreements:start -->
 <!-- Generated from the owner's working agreements (e7db31b 2026-12-02); do not edit. -->
