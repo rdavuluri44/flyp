@@ -1,0 +1,47 @@
+# P list: roadmap and work items
+
+> **Generated file: do not edit by hand.** This is the project's work list (every "P" number used in
+> commits, pull requests, READMEs and `docs/decisions.md`) published from the maintainers' private
+> list on 5 December 2026, with every line kept. Only these categories are replaced, by placeholders: the
+> deploying organisation's name (`<tenant>`), host names (`example.com`), IP addresses
+> (documentation ranges), server file paths and rollback folders, mail addresses, names of people and
+> of third parties' internal products, business file names, and links to private records
+> (marked "private record"). Everything else (scope, status, reasons, design, evidence, priorities)
+> is unchanged. Changes are made in the private list and re-published; to propose a change or
+> take up an item, open a pull request or an issue that names the P number.
+
+# Work list
+
+## How to use this list
+
+A **P item** is one self-contained unit of work with a number, a status and a clear scope (why, what, how it is
+tested, what it depends on). Numbers never change and are never reused. Each item lives in
+`docs/pending/<app>.md` (`general` for platform and security items). Its heading is `### Pnn — Title`, followed by
+`**App:** x · **Also touches:** y · **State:** open` (states: open, in progress, blocked, parked, recurring, done,
+closed).
+
+To change an item: edit its list, run `python3 tools/p_index.py`, publish with `tools/publish_p_list.py`, read the
+report and open a pull request in the public repository. Finished items are closed with `tools/p_close.py`.
+
+## Priority order
+
+1. P1, P2 (repository setup)
+
+<!-- APP-INDEX-BEGIN -->
+## Work lists by app
+
+Each P item lives in the list of the app it belongs to; items that address the platform or security in
+general are in `general`. Numbers run across the whole project and never change. A new item goes into
+its app's list (copy the `**App:**` line from a neighbour), then run `python3 tools/p_index.py`.
+
+| App | List | Items | Not done |
+|---|---|---|---|
+| General | [pending/general.md](p-list/general.md) | 2 | 2 |
+
+## All P items (index)
+
+| P | Title | App | Also touches | State |
+|---|---|---|---|---|
+| P1 | Public working agreements in AGENTS.md | [General](p-list/general.md) | none | in progress |
+| P2 | Repository checks and records | [General](p-list/general.md) | none | in progress |
+<!-- APP-INDEX-END -->
