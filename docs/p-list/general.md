@@ -31,5 +31,5 @@ the hourly merge ledger runs on its schedule.
 **Status:** pull request being prepared. Found and not fixable after the fact: the first two public pushes went up
 before the client identity check existed (a later scan of all commits is clean); pull request 3 did not use the
 template; two commands stopped by the secret guard were reworked without asking first.
-**Open:** the owner's written acceptance that GitHub, a hosted service that is not open source, is used for code
-and checks.
+**Accepted:** the owner accepted in writing (5 December 2026) that GitHub, a hosted service that is not open source,
+is used for code and checks.

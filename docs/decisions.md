@@ -15,7 +15,8 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
   already use it; Python for the tools, because the checks were copied from that project. Alternatives: Forgejo for
   hosting and checks, Node.js for tools. This is a record of what is in use, not a full comparison: licences,
   maintenance and security history of the alternatives were not examined. GitHub as a hosted service is not open
-  source, so it does not meet that "must"; the owner's written acceptance is not yet recorded.
+  source, so it does not meet that "must". **Accepted by the owner in writing, 5 December 2026:** "I accept
+  GitHub for Flyp".
 - **Advisories checked (5 December 2026):** the two actions, none shown; CPython 3.14.10, CVE-2026-124249
   (OSV.dev), not affected.
 - **Where (SOP, guide):** `docs/guides/operations-open-source.md`, `docs/sop/upstream-watch.md`,
