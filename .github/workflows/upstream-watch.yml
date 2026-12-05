@@ -1,0 +1,21 @@
+name: Upstream watch
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  watch:
+    if: github.repository == 'rdavuluri44/flyp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.10'
+      # A failed run means something to review (or a source that did not answer): see docs/sop/upstream-watch.md.
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/upstream_watch.py

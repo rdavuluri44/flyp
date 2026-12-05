@@ -5,6 +5,23 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 
 ## 2026-12-05
 
+### Open-source tracking, manual steps and tool choices (P4)
+
+- **Owner (5 December 2026):** "go", on closing the gaps found against the working agreements.
+- **What:** credits generated from `docs/open-source.json` and checked on every pull request; a daily watch of new
+  releases, advisories and licence changes; Python pinned to 3.14.10; the study of manual steps and its SOPs.
+- **Smaller than the other project's watch:** it follows GitHub and OSV only; Flyp has no images or servers yet.
+- **Tools on record:** GitHub for code and checks, because the maintainers' other project and their agents' safeguards
+  already use it; Python for the tools, because the checks were copied from that project. Alternatives: Forgejo for
+  hosting and checks, Node.js for tools. This is a record of what is in use, not a full comparison: licences,
+  maintenance and security history of the alternatives were not examined. GitHub as a hosted service is not open
+  source, so it does not meet that "must". **Accepted by the owner in writing, 5 December 2026:** "I accept
+  GitHub for Flyp".
+- **Advisories checked (5 December 2026):** the two actions, none shown; CPython 3.14.10, CVE-2026-124249
+  (OSV.dev), not affected.
+- **Where (SOP, guide):** `docs/guides/operations-open-source.md`, `docs/sop/upstream-watch.md`,
+  `docs/sop/computer-and-account-setup.md`, `docs/sop/work-list-and-records.md`.
+
 ### Repository checks and records, as on the maintainers' other project (P2)
 
 - **Owner (5 December 2026):** "go. setup flyp the same way how erpnext is setup".
