@@ -26,7 +26,7 @@ works here. It is generated from the owner's master and is never edited here.
   fingerprints.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (e7db31b 2026-12-02); do not edit. -->
+<!-- Generated from the owner's working agreements (d28153b 2026-12-10); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -163,6 +163,16 @@ the owner's private operations. A project's own rules above add what is specific
   incoming PR, the owner's agent reviews the full diff, checks overlap, consequences and
   test evidence, and gives the owner a short recommendation before acceptance. If the
   exception is granted, record the decision and reason in the private project records.
+- **One item per piece of work, not per change** (owner, 10 December 2026, after five work items were opened for
+  one thin-client batch and a sixth was proposed for a small fix that finished an open item):
+  - A small addition goes into the open P or PP item whose why and acceptance cover it.
+  - A new item only when the work is new, needs its own owner decision, or is released on its own (such as a
+    security fix ahead of its batch).
+  - An item stays open until its acceptance is met on the real system; merged or deployed is not finished.
+  - A pull request names exactly one item; one item may carry several pull requests.
+  - Widening an item's scope needs the owner's "go", like a new item.
+  - Work found after an item is closed gets a new item that names the closed one; a closed item is not reopened.
+  - A known exception always has its own PP item (see "Known exceptions are recorded with their correction").
 - **Another author's work reaches main only with its own acceptance** (owner, 29 November 2026, after a colleague's
   pull request reached main inside one of ours without its own review):
   - **I never build a branch on another author's pull request** (a colleague's, a contributor's or an upstream
@@ -420,7 +430,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Deployment | Coolify on Docker Engine | — |
 | Proxy and certificates | Traefik (Let's Encrypt); nginx for static sites | — |
 | Databases and caches | MariaDB, PostgreSQL, Redis | — |
-| Private network and DNS | Tailscale; CoreDNS | Headscale (planned own coordination server) |
+| Private network and DNS | Tailscale (hosted control server today); Headscale (chosen 6 December 2026 as our own control server; a trial runs on the test VM, nothing on production yet); CoreDNS | NetBird (considered 6 December 2026 and set aside: server parts under AGPL and more parts to run; its browser client is not a substitute for a gateway) |
 | Monitoring and logs | Grafana, Prometheus, Loki, Alloy, node_exporter, cAdvisor | — |
 | Backups | restic, writing to RustFS (S3-compatible storage) on TrueNAS; TrueNAS ZFS snapshots | — |
 | Storage and home server | TrueNAS (also hosts the test VM) | — |
@@ -430,7 +440,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Team tasks and follow-up | our own module on Frappe and ERPNext: Assignment Rules, Auto Repeat, maintenance schedules (chosen 28 November 2026, being built) | Vikunja, Frappe Gameplan (considered, set aside for now) |
 | Face attendance | OpenCV with the SFace and YuNet models | MediaPipe, UniFace, Silent-Face-Anti-Spoofing (being evaluated) |
 | Computer certificates | smallstep step-ca (chosen, being set up) | — |
-| Thin clients (diskless, booting from the branch network) | Debian 13, cut down and built by us, with Chromium in the `cage` kiosk; iPXE served by the branch router (chosen 2 December 2026, not built yet) | Alpine Linux in diskless mode (the alternative); LTSP, ThinStation, Porteus Kiosk (considered and set aside) |
+| Thin clients (diskless) | Debian 13, cut down and built by us, with Chromium in the `cage` kiosk; started from a USB stick, or from a UEFI boot entry on an existing Windows PC, with no boot server (changed 7 December 2026) | Network boot with iPXE (built and tried out, then retired 7 December 2026: it needs a boot server on every branch network); Alpine Linux in diskless mode (the alternative); LTSP, ThinStation, Porteus Kiosk (considered and set aside) |
 | Languages | Python, Node.js | — |
 
 ### Principles
