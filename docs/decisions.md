@@ -3,6 +3,28 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
+## 2026-12-13
+
+### Flyp's design: end-to-end encrypted, contact-centric, for the host, family and friends (P6)
+
+- **Owner (13 December 2026):** "so its settled. pl record this", after a design discussion the same day.
+- **What:** everything is end-to-end encrypted and the admin cannot see anything; every form of communication comes
+  to the same thread, by contact and by subject; a user takes a Flyp address, brings their own domain or hosts
+  Flyp themselves; a duress wipe every user can switch on; no limits on who interacts with whom; projects together
+  with Vikunja; cross-domain Matrix chat without giving up identity; concurrent document editing dropped if it is too
+  hard end-to-end.
+- **Also settled in the same discussion:** no onion routing; invited family members and friends; production on the
+  maintainer's own hardware with a rented server only as the public front door, a separate test VM; no disk
+  encryption at the start.
+- **Why:** privacy from the admin, the hosting provider and the government, unless the user chooses to show their
+  data. Only keys held by the user give that when someone else runs the server: disk encryption does not, because
+  the server unlocks the disks while it runs.
+- **What it costs:** tools that read data on the server (ONLYOFFICE Docs as a server editor, Paperless-ngx, Immich's
+  recognition, Firefly III) do not fit; their work moves to the user's device. The limits users are told about are
+  in the guide.
+- **Not decided yet:** the tool for each job and the thread store; Vikunja conflicts with end-to-end encryption.
+- **Where (SOP, guide):** `docs/guides/flyp-design.md`.
+
 ## 2026-12-05
 
 ### Open-source tracking, manual steps and tool choices (P4)
