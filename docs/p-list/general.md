@@ -1,6 +1,6 @@
 # General: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 13 December 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 14 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -53,20 +53,45 @@ startup disc are still blocked by a permission check.
 directly on it, the two data disks as a ZFS mirror); the `flyp` VM on TrueNAS becomes Flyp's permanent test system,
 to be enlarged to about 8 GB, and TrueNAS holds production's backups. Nothing changed on TrueNAS yet.
 
-### P6 — Flyp design: an end-to-end encrypted, contact-centric stack
+### P6 — Flyp design, and the first build for one family
 
 **App:** general · **Also touches:** P3, P5 · **State:** open
 
-**Why:** the owner set out what Flyp is for (13 December 2026): productive tools for a de-Googled phone, for the
-owner, family and friends, with privacy from the admin, the hosting provider and the government.
-**What:** the design and its decisions in the public guide `docs/guides/flyp-design.md`: end-to-end encryption for
-every account; every form of communication in one thread by contact and by subject; three ways to use Flyp (a Flyp
-address, the user's own domain, or hosting it themselves); a duress wipe each user can switch on; free interaction
-between users; projects together; cross-domain Matrix chat; concurrent document editing dropped if too hard. Then
-the tool checks for each job, and the plan of what is built first.
+**Why:** the owner set out what Flyp is for and settled the design and its three stages (13 and 14 December 2026).
+**What:** the design guide `docs/guides/flyp-design.md` and the choices for stage 1: one family on one server,
+plain accounts, the server doing the work (universal threads by contact and subject, sorting attachments into
+photos and documents, tasks and payments picked out of messages), thin Android and iPhone apps, duress lock with
+key-trustees, at least two ways back after a lost phone. Then the tool checks for each job and the plan of what is
+built first.
 **Tested by:** each tool candidate tried on the test system with real files before it is chosen; the design guide
 reviewed by the owner.
-**Depends on:** P5 for the test system.
-**Status:** decisions recorded 13 December 2026. Open: the thread design (Stalwart JMAP as the single store) to be
-confirmed; Vikunja is not end-to-end encrypted, which conflicts with the first decision; tool checks for photos,
-files and editing, finance, notes, and mail encryption on arrival.
+**Depends on:** P5 for the test system and the production machine.
+**Status:** design recorded 14 December 2026. Open: the thread store (Stalwart JMAP proposed); photos (Immich or
+Nextcloud Memories), finance (Firefly III or Actual Budget), notes and tasks; disk encryption for stage 1; how the
+iPhone app is built (a Mac or a cloud build service, an Apple developer account).
+
+### P7 — Stage 2: an own server with memory encryption, friends invited to try
+
+**App:** general · **Also touches:** P6 · **State:** parked
+
+**Why:** friends must be able to trust that the admin cannot read their data (owner, 13 and 14 December 2026).
+**What:** a server bought and kept in house with memory encryption (AMD TSME/SME or Intel TME) and a TPM built into
+the processor; Flyp as a sealed appliance (no admin login or shell, signed releases only); each user's keys sealed
+to the unmodified software, so maintenance or other software cannot unlock data; network-bound unlock, so a
+stolen box cannot unlock alone; an admin-action log sent at once to users' devices; case-open shutdown; release
+builds others can repeat. Then friends invited to try it.
+**Tested by:** set out when taken up: maintenance and changed software must leave data locked and show the exact
+message to users; a powered-off, moved or opened box must restart locked.
+**Depends on:** P6; the owner's decision to buy the hardware.
+**Status:** parked until stage 1 runs, 14 December 2026.
+
+### P8 — Stage 3: a sealed VM in the cloud before Flyp goes public
+
+**App:** general · **Also touches:** P7 · **State:** parked
+
+**Why:** before going public, Flyp runs where the hosting company cannot read it either (owner, 14 December 2026).
+**What:** Flyp in a confidential VM (AMD SEV-SNP) on AWS or Azure, the apps checking the processor maker's own proof
+before unlocking, with the stage 2 appliance rules on top. Region, price and the form of the proof checked first.
+**Tested by:** set out when taken up.
+**Depends on:** P7.
+**Status:** parked, 14 December 2026.

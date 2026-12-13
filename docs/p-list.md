@@ -2,7 +2,7 @@
 
 > **Generated file: do not edit by hand.** This is the project's work list (every "P" number used in
 > commits, pull requests, READMEs and `docs/decisions.md`) published from the maintainers' private
-> list on 13 December 2026, with every line kept. Only these categories are replaced, by placeholders: the
+> list on 14 December 2026, with every line kept. Only these categories are replaced, by placeholders: the
 > deploying organisation's name (`<tenant>`), host names (`example.com`), IP addresses
 > (documentation ranges), server file paths and rollback folders, mail addresses, names of people and
 > of third parties' internal products, business file names, and links to private records
@@ -29,6 +29,7 @@ report and open a pull request in the public repository. Finished items are clos
 2. P6
 3. P4
 4. P3 (waits for P6's plan of what is built first)
+5. P7, then P8 (parked: later stages)
 
 <!-- APP-INDEX-BEGIN -->
 ## Work lists by app
@@ -39,7 +40,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 4 | 4 |
+| General | [pending/general.md](p-list/general.md) | 6 | 6 |
 
 ## All P items (index)
 
@@ -48,5 +49,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P3 | System pieces that come with the first deployment | [General](p-list/general.md) | none | blocked |
 | P4 | Close the gaps found against the working agreements | [General](p-list/general.md) | none | in progress |
 | P5 | Flyp VM on TrueNAS at flyp.example.com, and moving the VMs off the failing disk | [General](p-list/general.md) | none | in progress |
-| P6 | Flyp design: an end-to-end encrypted, contact-centric stack | [General](p-list/general.md) | P3, P5 | open |
+| P6 | Flyp design, and the first build for one family | [General](p-list/general.md) | P3, P5 | open |
+| P7 | Stage 2: an own server with memory encryption, friends invited to try | [General](p-list/general.md) | P6 | parked |
+| P8 | Stage 3: a sealed VM in the cloud before Flyp goes public | [General](p-list/general.md) | P7 | parked |
 <!-- APP-INDEX-END -->
