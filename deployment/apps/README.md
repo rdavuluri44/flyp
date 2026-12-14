@@ -62,7 +62,8 @@ settings file `/opt/flyp/test/apps/apps.env` (not in the repository; see `apps.e
 | `FLYP_AUTH_HOST` | (empty) | empty or a domain name | authentik address; empty means auth.<FLYP_TEST_DOMAIN> |
 | `FLYP_NEW_OIDC_CLIENT` | `/opt/flyp/test/base/bin/new-oidc-client` | an absolute path | The base's script that makes a sign-in client in authentik |
 | `FLYP_OIDC_CLIENT_SECRETS` | `/opt/flyp/secrets/authentik/clients` | an absolute path | Where that script keeps each client secret |
-| `FLYP_MAIL_CLAIM` | `preferred_username` | `preferred_username` or `flyp_space` | The sign-in claim a space's mail server takes as the mailbox name |
+| `FLYP_NEW_SPACE_GROUP` | `/opt/flyp/test/base/bin/new-space-group` | an absolute path | The base's script that makes a space's authentik group, its owners and the flyp_space claim |
+| `FLYP_MAIL_CLAIM` | `flyp_space` | `flyp_space` or `preferred_username` | The sign-in claim a space's mail server takes as the mailbox name: flyp_space (the space's name, set by the base for the space's members) or preferred_username (only a space named after its one owner) |
 | `FLYP_MAIL_FRONT_BIND` | `0.0.0.0` | one line, no $ | Host address the mail front listens on for SMTP |
 | `FLYP_MAIL_FRONT_SMTP_PORT` | `25` | 1 to 65535 | Host port of the mail front (SMTP) |
 | `FLYP_MAIL_PIPE_HOST` | (empty) | one line, no $ | The rented server that passes mail to and from the internet; empty: no outside mail |

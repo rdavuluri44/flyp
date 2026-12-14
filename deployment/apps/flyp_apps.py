@@ -64,8 +64,9 @@ SETTINGS = {
     'FLYP_AUTH_HOST': ('', 'domain-or-empty', None, 'authentik address; empty means auth.<FLYP_TEST_DOMAIN>'),
     'FLYP_NEW_OIDC_CLIENT': ('/opt/flyp/test/base/bin/new-oidc-client', 'path', None, "The base's script that makes a sign-in client in authentik"),
     'FLYP_OIDC_CLIENT_SECRETS': ('/opt/flyp/secrets/authentik/clients', 'path', None, 'Where that script keeps each client secret'),
-    'FLYP_SPACE_GROUP_PREFIX': ('', 'text', None, "Empty: any signed-in person may open a space's apps; set (for example flyp-space-): only members of the authentik group <prefix><space>"),
-    'FLYP_MAIL_CLAIM': ('preferred_username', 'choice', ('preferred_username', 'flyp_space'), "The sign-in claim a space's mail server takes as the mailbox name"),
+    'FLYP_NEW_SPACE_GROUP': ('/opt/flyp/test/base/bin/new-space-group', 'path', None, "The base's script that makes a space's authentik group, its owners and the flyp_space claim"),
+    'FLYP_SPACE_GROUP_PREFIX': ('flyp-space-', 'text', None, "Only members of the authentik group <prefix><space> may open a space's apps; empty: any signed-in person (only for a base without space groups)"),
+    'FLYP_MAIL_CLAIM': ('flyp_space', 'choice', ('flyp_space', 'preferred_username'), "The sign-in claim a space's mail server takes as the mailbox name: flyp_space (the space's name, set by the base for the space's members) or preferred_username (only a space named after its one owner)"),
     # Mail front
     'FLYP_MAIL_FRONT_BIND': ('0.0.0.0', 'text', None, 'Host address the mail front listens on for SMTP'),
     'FLYP_MAIL_FRONT_SMTP_PORT': (25, 'int', (1, 65535), 'Host port of the mail front (SMTP)'),
@@ -237,6 +238,21 @@ def client_secret(values, client_id):
     """A sign-in client's secret, kept by the base's new-oidc-client; empty until the client exists."""
     path = Path(values['FLYP_OIDC_CLIENT_SECRETS']) / client_id
     return path.read_text().strip() if path.exists() else ''
+
+
+def ensure_space_group(values, space, owners):
+    """The space's authentik group with its owners, and the flyp_space claim on its mail client, made by the base's
+    new-space-group. It must run before the space's clients are made: new-oidc-client refuses a group that does not
+    exist. An unknown owner is reported (the group and the other owners are still made), not fatal."""
+    if not values['FLYP_SPACE_GROUP_PREFIX']:
+        return 'off (FLYP_SPACE_GROUP_PREFIX empty)'
+    script = values['FLYP_NEW_SPACE_GROUP']
+    if not Path(script).exists():
+        raise RuntimeError('FLYP_SPACE_GROUP_PREFIX is set but the base has no ' + script)
+    code = run(script, space, *owners, check=False, quiet=True)
+    if code == 2:
+        raise RuntimeError('new-space-group refused the space name or the owners')
+    return 'made' if code == 0 else 'made; an owner is not an authentik user yet (exit %d)' % code
 
 
 def ensure_clients(values, spaces):
@@ -992,7 +1008,9 @@ def space_new(values, space, owners, kind):
     info = json.loads(info_path.read_text()) if info_path.exists() else {
         'name': space, 'kind': kind, 'owners': owners, 'created': time.strftime('%Y-%m-%d')}
     info_path.write_text(json.dumps(info, indent=1) + '\n')
+    group = 'authentik not answering'
     if authentik_up(values):
+        group = ensure_space_group(values, space, info['owners'])
         ensure_clients(values, spaces_on_server(values))
     space_secrets(values, space)
     space_bridges(values, space, info['owners'])
@@ -1006,6 +1024,7 @@ def space_new(values, space, owners, kind):
         # A bridge left from before (or keys removed): stop it rather than let it restart without keys.
         compose(root, '--profile', 'telegram', 'rm', '--stop', '--force', 'telegram')
     result = space_configure(values, space)
+    result['group'] = group
     # The front learns the new address, and Synapse the new bridges.
     shared_up(values, 'mail-front')
     if ready['postgres']:

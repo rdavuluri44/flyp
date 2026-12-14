@@ -137,6 +137,29 @@ class Authentik(unittest.TestCase):
             self.assertRegex(client_id, r'^[a-z][a-z0-9-]{0,39}$')
 
 
+class SpaceGroup(unittest.TestCase):
+    def test_group_is_made_before_clients_and_respects_the_switch(self):
+        calls = []
+        real_run, real_exists = apps.run, apps.Path.exists
+        try:
+            apps.run = lambda *args, **kw: calls.append(args) or 0
+            apps.Path.exists = lambda self: True
+            self.assertEqual(apps.ensure_space_group(values(), 'family', ['demo1', 'demo2']), 'made')
+            self.assertEqual(calls[0], ('/opt/flyp/test/base/bin/new-space-group', 'family', 'demo1', 'demo2'))
+            self.assertTrue(apps.ensure_space_group(values(FLYP_SPACE_GROUP_PREFIX=''), 'x1', []).startswith('off'))
+            apps.run = lambda *args, **kw: 1
+            self.assertIn('not an authentik user', apps.ensure_space_group(values(), 'family', ['ghost']))
+            apps.run = lambda *args, **kw: 2
+            with self.assertRaises(RuntimeError):
+                apps.ensure_space_group(values(), 'family', ['demo1'])
+        finally:
+            apps.run, apps.Path.exists = real_run, real_exists
+
+    def test_defaults_use_the_space_groups_and_claim(self):
+        self.assertEqual(values()['FLYP_SPACE_GROUP_PREFIX'], 'flyp-space-')
+        self.assertEqual(values()['FLYP_MAIL_CLAIM'], 'flyp_space')
+
+
 class Memory(unittest.TestCase):
     def test_rows_are_grouped_by_space(self):
         per, groups = apps.measure_rows(['flyp-space-demo1-nextcloud\t200MiB / 768MiB',

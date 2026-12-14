@@ -40,7 +40,8 @@ Each step can be run again; it repairs what is missing and leaves the rest alone
 ### A new space
 
 The administrator runs `new-space <name>`. In order: the space's folders; `space.json` (name, kind, owners, date);
-its sign-in clients in authentik; its secrets and env files; its databases; the bridges' settings; its compose
+its authentik group `flyp-space-<name>` with its owners and the `flyp_space` claim (the base's `new-space-group`), then
+its sign-in clients in authentik, limited to that group; its secrets and env files; its databases; the bridges' settings; its compose
 project `flyp-space-<name>` from the template; then the space's mail server (domain, mailbox `<name>@<mail domain>`,
 JMAP only, route to the front), Nextcloud's apps, office editing and sign-in; then the mail front learns the new
 address and Synapse the new bridges. A wrong name is refused before anything is made (2 to 20 lower-case letters
@@ -93,6 +94,7 @@ is done later by the person in the Flyp app with their phone; the set-up links n
 | On the test system the front receives only from the home network; no mail with the internet until the rented pipe | owner, P3 brief (14 December 2026) |
 | JMAP only in the spaces: no IMAP or POP | owner, P3 brief (14 December 2026) |
 | One shared PostgreSQL server, a database per app and per space | owner, 14 December 2026 |
+| Only a space's owners may open its apps (an authentik group per space); the mailbox name comes from the `flyp_space` claim | apps and base helpers, 14 December 2026 (P3): the design gives each space to its owners only |
 | Sign-in through authentik wherever the app supports it | owner, 14 December 2026 |
 | No real WhatsApp or Telegram account is linked by the set-up; nothing signs up to outside services | owner, P3 brief (14 December 2026) |
 | Images pinned by digest; Nextcloud apps from release files checked against their SHA-256, not the app store | owner's working agreements; built 14 December 2026 (P3) |
@@ -126,11 +128,13 @@ or a sender outside the home network and the spaces).
   `https://account.<domain>/upstream/callback/01KCHAT0000000000000000000`) and per space `flyp-<space>-mail`,
   `-files` (`/apps/user_oidc/code`), `-docs` (`/accounts/oidc/authentik/login/callback/`), `-tasks`
   (`/auth/openid/authentik`), scopes openid, email, profile; issuer `https://auth.<domain>/application/o/<client>/`.
-- Asked of the base (P3): a group per space (`flyp-space-<space>`, with its owners) so only they can open the
-  space's apps (`FLYP_SPACE_GROUP_PREFIX`, empty until the groups exist: until then any signed-in person can); a
-  claim `flyp_space` holding the space's name on the `-mail` clients, so the members of a family space reach the
-  family mailbox (`FLYP_MAIL_CLAIM`; with `preferred_username` only a space named after its owner can sign in to
-  mail); and test people `demo1` and `demo2`.
+- Done by the base's `new-space-group` on each `new-space`, before the clients are made (`new-oidc-client` refuses
+  a group that does not exist): the group `flyp-space-<space>` with the space's owners, every client of the space
+  limited to it (`FLYP_SPACE_GROUP_PREFIX`, default `flyp-space-`), and the claim `flyp_space` holding the space's
+  name on `flyp-<space>-mail`, so every member of a family space reaches the family mailbox (`FLYP_MAIL_CLAIM`,
+  default `flyp_space`). An owner who is not yet an authentik user is reported by `new-space` and added by running
+  it again once they exist.
+- Still asked of the base (P3): test people `demo1` and `demo2`, so a whole sign-in can be tried.
 
 ## Checked on the FX processor (AVX, no AVX2), 14 December 2026
 

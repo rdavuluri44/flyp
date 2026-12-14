@@ -19,7 +19,8 @@ encrypted.
   clients, containers, mail routes, bridge registrations).
 
 What it does, in order: folders under `/opt/flyp/test/apps/spaces/<name>/` with each app's owner; `space.json`
-(name, kind, owners, date); the sign-in clients in authentik; the space's secrets and env files under
+(name, kind, owners, date); the space's authentik group with its owners and the `flyp_space` claim (the base's `new-space-group`); the sign-in clients
+in authentik, limited to that group; the space's secrets and env files under
 `/opt/flyp/secrets/apps/spaces/<name>/`; databases `sp_<name>_nextcloud`, `_paperless`, `_vikunja`, `_whatsapp`,
 `_telegram` on the shared PostgreSQL server; the bridges' settings; `compose.yaml` (a copy of
 `template/compose.yaml`) and `.env`; `docker compose up`; then the space's mail server, Nextcloud's apps, office
@@ -61,7 +62,7 @@ change them: the server's administrator.
 
 | Setting | Default | Allowed | What it does |
 |:--|:--|:--|:--|
-| `FLYP_SPACE_GROUP_PREFIX` | (empty) | one line, no $ | Empty: any signed-in person may open a space's apps; set (for example flyp-space-): only members of the authentik group <prefix><space> |
+| `FLYP_SPACE_GROUP_PREFIX` | `flyp-space-` | one line, no $ | Only members of the authentik group <prefix><space> may open a space's apps; empty: any signed-in person (only for a base without space groups) |
 | `FLYP_SPACE_MAINTENANCE_HOUR` | `23` | 0 to 23 | Start (UTC) of each Nextcloud's 4-hour night window for heavy jobs such as photo recognition |
 | `FLYP_SPACE_OCR_LANGUAGE` | `eng` | one line, no $ | Paperless's text-recognition languages (Tesseract codes joined by +) |
 | `FLYP_SPACE_PAPERLESS_AI` | `true` | `true` or `false` | Paperless's AI features (local embeddings only; no cloud AI) |
