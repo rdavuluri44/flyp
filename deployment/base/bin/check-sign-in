@@ -8,6 +8,8 @@
 2. A family member (a throwaway user without a password, created and deleted by this check) is asked for a passkey
    and is never offered a password.
 3. An unknown user name is not told apart from a family member (the passkey step, not an error).
+5. Every space's app (flyp-<space>-...) is limited to the group flyp-space-<space>: refused to a family member
+   outside it, allowed to a member.
 4. An invitation enrols a new family member without a password, up to the passkey registration (a real passkey
    needs a browser and an authenticator, so that last step is checked by hand).
 
@@ -158,6 +160,33 @@ from authentik.stages.invitation.models import Invitation
 User.objects.filter(username="{INVITED_USER}").delete()
 Invitation.objects.filter(name="p3-check").delete()
 ''')
+
+    # 5. Every space's apps are refused to someone outside the space's group, and allowed to its members.
+    rows = shell_value('''
+import json
+from authentik.core.models import Application, Group, User
+from authentik.policies.engine import PolicyEngine
+from django.test import RequestFactory
+outsider, _ = User.objects.get_or_create(username="p3-check-outsider", defaults={"name": "P3 check"})
+outsider.groups.add(Group.objects.get(name="Flyp family"))
+rows = []
+for app in Application.objects.filter(slug__startswith="flyp-").exclude(slug="flyp-chat"):
+    groups = list(Group.objects.filter(policybinding__target=app, name__startswith="flyp-space-"))
+    space = app.slug[len("flyp-"):].rsplit("-", 1)[0]
+    member = next((u for g in groups for u in g.users.all()), None)
+    def passing(user):
+        request = RequestFactory().get("/"); request.user = user
+        engine = PolicyEngine(app, user, request); engine.build()
+        return engine.result.passing
+    rows.append([app.slug, [g.name for g in groups], passing(outsider), passing(member) if member else None, space])
+outsider.delete()
+print("VALUE " + json.dumps(rows))
+''')
+    for slug, groups, outsider_passes, member_passes, space in json.loads(rows):
+        check(f'{slug} is limited to flyp-space-{space}', groups == [f'flyp-space-{space}'])
+        check(f'{slug} refuses someone outside the space', outsider_passes is False)
+        if member_passes is not None:
+            check(f'{slug} admits a member of the space', member_passes is True)
 
     print('all sign-in checks passed' if not failures else f'{len(failures)} sign-in check(s) failed')
     return 1 if failures else 0
