@@ -38,14 +38,15 @@ echo "== database"
 
 echo "== secrets"
 install -d -m 700 "$FLYP_SECRETS/web"
-install -d -m 700 -o "$API_UID" -g "$API_UID" "$FLYP_SECRETS/web/run"
+install -d -m 700 "$FLYP_SECRETS/web/run" && chown "$API_UID:$API_UID" "$FLYP_SECRETS/web/run"
 [[ -s $FLYP_SECRETS/web/server-secret ]] || {
   openssl rand -hex 32 | tr -d '\n' > "$FLYP_SECRETS/web/server-secret.tmp"
   mv "$FLYP_SECRETS/web/server-secret.tmp" "$FLYP_SECRETS/web/server-secret"
 }
 # The container runs as an unprivileged user: it gets its own read-only copies, readable only by that user.
 for pair in "db-password=$FLYP_SECRETS/db/flyp_api" "server-secret=$FLYP_SECRETS/web/server-secret"; do
-  install -m 400 -o "$API_UID" -g "$API_UID" "${pair#*=}" "$FLYP_SECRETS/web/run/${pair%%=*}"
+  target=$FLYP_SECRETS/web/run/${pair%%=*}
+  install -m 400 "${pair#*=}" "$target" && chown "$API_UID:$API_UID" "$target"
 done
 
 echo "== logs of the running container, kept before it is recreated"
