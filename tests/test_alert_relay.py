@@ -81,6 +81,39 @@ class Routing(unittest.TestCase):
         self.assertFalse(relay.digest_due({}, CFG, 1_800_000_000 - 60)[0])
 
 
+class ChatOutage(unittest.TestCase):
+    def test_an_outage_is_reported_when_chat_is_back_before_what_waited(self):
+        import tempfile
+
+        class FakeChat:
+            up = False
+            sent = []
+
+            def healthy(self):
+                return self.up
+
+            def load_token(self):
+                return 'x'
+
+            def ensure_room(self, members):
+                return '!room'
+
+            def send(self, room, item):
+                self.sent.append(item['kind'])
+
+        with tempfile.TemporaryDirectory() as d:
+            relay.DATA = d
+            r = relay.Relay(dict(CFG, digest_time='23:59'))
+            r.chat = FakeChat()
+            r.tick(NOW)
+            r.receive({'alerts': [alert('ServiceDown', 'critical')]})
+            r.tick(NOW + 60)
+            self.assertEqual(r.chat.sent, [])
+            r.chat.up = True
+            r.tick(NOW + 300)
+            self.assertEqual(r.chat.sent, ['outage', 'firing'])
+
+
 class NoSecrets(unittest.TestCase):
     def test_secret_like_text_is_hidden(self):
         for text, secret in (('password=hunter2', 'hunter2'), ('token: s3cr3t', 's3cr3t'),

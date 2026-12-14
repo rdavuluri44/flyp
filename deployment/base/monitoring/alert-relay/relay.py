@@ -78,10 +78,10 @@ def settings():
 # ---------------------------------------------------------------- state on disk (one lock for all files)
 
 class State:
-    def __init__(self, folder=DATA):
-        self.folder = folder
-        os.makedirs(folder, exist_ok=True)
-        self.lock_path = os.path.join(folder, '.lock')
+    def __init__(self, folder=None):
+        self.folder = folder or DATA
+        os.makedirs(self.folder, exist_ok=True)
+        self.lock_path = os.path.join(self.folder, '.lock')
 
     def __enter__(self):
         self.lock = open(self.lock_path, 'a')
@@ -314,6 +314,7 @@ class Relay:
         self.chat = Chat()
         self.room = None
         self.room_checked = 0
+        self.wake = threading.Event()
         self.metrics = {'chat_up': 0, 'token_ok': 0, 'room_ready': 0, 'last_delivery': 0, 'webhooks': 0,
                         'webhook_refused': 0, 'delivery_errors': 0}
 
@@ -328,6 +329,7 @@ class Relay:
         with State() as s:
             take(s, payload, self.cfg, time.time())
         self.metrics['webhooks'] += 1
+        self.wake.set()  # deliver now, not at the next 15-second round
 
     def tick(self, now=None):
         now = now or time.time()
@@ -448,7 +450,8 @@ def serve(cfg):
                 relay.tick()
             except Exception as e:
                 print(f'relay: tick failed: {type(e).__name__}: {e}', flush=True)
-            time.sleep(15)
+            relay.wake.wait(15)
+            relay.wake.clear()
 
     threading.Thread(target=loop, daemon=True).start()
     print(f'relay: listening on :9095, {len(cfg["members"])} room member(s), digest at {cfg["digest_time"]} '
