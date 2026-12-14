@@ -535,7 +535,7 @@ def mas_config(values, db_password, secrets_, upstream_secret):
                    'endpoint': 'http://flyp-synapse:8008', 'secret': secrets_['mas_shared']},
         'secrets': {'encryption': secrets_['mas_encryption'], 'keys': [{'kid': 'flyp-1', 'key_file': '/config/signing.pem'}]},
         'passwords': {'enabled': False},
-        'account': {'email_change_allowed': False, 'displayname_change_allowed': True,
+        'account': {'email_change_allowed': False, 'displayname_change_allowed': False,
                     'password_registration_enabled': False, 'password_change_allowed': False,
                     'password_recovery_enabled': False, 'account_deactivation_allowed': False},
         'upstream_oauth2': {'providers': [{
@@ -544,7 +544,7 @@ def mas_config(values, db_password, secrets_, upstream_secret):
             'token_endpoint_auth_method': 'client_secret_basic', 'scope': 'openid profile email',
             'claims_imports': {'skip_confirmation': True,
                                'localpart': {'action': 'require', 'template': '{{ user.preferred_username }}'},
-                               'displayname': {'action': 'suggest', 'template': '{{ user.name }}'},
+                               'displayname': {'action': 'force', 'template': '{{ user.name }}'},
                                'email': {'action': 'force', 'template': '{{ user.email }}'}}}]},
     }
 
@@ -618,9 +618,9 @@ def network_subnet():
 
 
 def deploy_extra(values):
-    """Values every compose project gets besides the settings: the flyp network's range and the sign-in address
-    inside it (Traefik's address: containers cannot reach the server's own address through the host firewall)."""
-    return {'FLYP_NETWORK_SUBNET': network_subnet(), 'FLYP_AUTH_ADDRESS': container_ip('flyp-traefik')}
+    """Values every compose project gets besides the settings. Containers reach https://auth.<domain> through
+    Traefik's own name aliases on the flyp network (the base's proxy), not through the server's address."""
+    return {'FLYP_NETWORK_SUBNET': network_subnet()}
 
 
 def container_ip(name):
@@ -948,6 +948,9 @@ def configure_nextcloud(values, space, with_signin):
     for key, value in (('tensorflow.purejs', 'false'), ('faces.enabled', 'true'), ('imagenet.enabled', 'true'),
                        ('landmarks.enabled', 'true'), ('movinet.enabled', 'false'), ('musicnn.enabled', 'false')):
         occ(space, 'config:app:set', 'recognize', key, '--value=' + value)
+    # Recognize's models come from its source archive at the same version (GitHub), once.
+    if run('docker', 'exec', container, 'test', '-d', '/var/www/html/custom_apps/recognize/models', check=False) != 0:
+        occ(space, 'recognize:download-models')
     if Path(values['FLYP_CA_CERT']).exists():
         docker('cp', values['FLYP_CA_CERT'], container + ':/tmp/flyp-test-ca.crt', quiet=True)
         occ(space, 'security:certificates:import', '/tmp/flyp-test-ca.crt', check=False)
@@ -990,7 +993,10 @@ def space_new(values, space, owners, kind):
     (root / '.env').write_text(compose_env(values, dict(deploy_extra(values), FLYP_SPACE=space,
                                                         FLYP_SPACE_ROOT=str(root),
                                                         COMPOSE_PROFILES='telegram' if telegram else '')))
-    compose(root, 'up', '-d')
+    compose(root, 'up', '-d', '--remove-orphans')
+    if not telegram:
+        # A bridge left from before (or keys removed): stop it rather than let it restart without keys.
+        compose(root, '--profile', 'telegram', 'rm', '--stop', '--force', 'telegram')
     result = space_configure(values, space)
     # The front learns the new address, and Synapse the new bridges.
     shared_up(values, 'mail-front')

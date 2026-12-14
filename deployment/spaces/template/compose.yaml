@@ -9,10 +9,6 @@ x-space: &space
   restart: unless-stopped
   networks:
     flyp: {}
-  # Containers cannot reach the server's own address (the host firewall stops it), so the sign-in address points
-  # straight at Traefik on the flyp network (FLYP_AUTH_ADDRESS, looked up at each deploy).
-  extra_hosts:
-    - ${FLYP_AUTH_HOST:?}:${FLYP_AUTH_ADDRESS:?}
 
 services:
   # Mail, contacts and calendar, over JMAP only (no IMAP or POP). Mail arrives from the mail front and leaves through it.
