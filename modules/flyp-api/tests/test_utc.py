@@ -7,6 +7,8 @@ import json
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from conftest import ORIGIN, RP_ID, Api
@@ -20,6 +22,17 @@ from flyp_api.utc.spaces import load
 from flyp_api.utc.worker import chat_once, mail_once
 from softauthn import SoftPasskey
 from utc_fakes import ME, FakeMailServer, FakeMatrix, joined_room, member, message
+
+
+
+@event.listens_for(Engine, 'connect')
+def _foreign_keys(dbapi_connection, _record):
+    # SQLite checks foreign keys only when asked; PostgreSQL always does, so the tests must too.
+    if 'sqlite' in type(dbapi_connection).__module__:
+        cursor = dbapi_connection.cursor()
+        cursor.execute('PRAGMA foreign_keys=ON')
+        cursor.close()
+
 
 ME_CHAT = '@me:chat.test'
 BOB_CHAT = '@bob:chat.test'

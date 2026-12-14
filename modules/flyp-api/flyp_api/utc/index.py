@@ -89,6 +89,7 @@ async def identity(s: AsyncSession, space: str, kind: str, value: str, display_n
         person = UtcPerson(id=uuid.uuid4(), space=space, name=display_name or value,
                            state=PERSON_KNOWN if known else PERSON_REQUEST)
         s.add(person)
+        await s.flush()  # the person first: the identity refers to it
         row = UtcIdentity(id=uuid.uuid4(), space=space, person_id=person.id, kind=kind, value=value,
                           display_name=display_name)
         s.add(row)
