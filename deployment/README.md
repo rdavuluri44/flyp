@@ -12,7 +12,7 @@ mode 700 folders and 600 files; never copied off the machine, never printed, nev
 |---|---|
 | `/opt/flyp/test/base/src` | The deployed copy of this repository (its commit in `/opt/flyp/test/base/REVISION`) |
 | `/opt/flyp/test/base/flyp-test.env` | Machine settings, from [`test/flyp-test.env.example`](test/flyp-test.env.example) |
-| `/opt/flyp/test/base/bin` | `new-database`, `new-oidc-client`, `make-ca`, `check-sign-in`, `flyp-host-metrics` |
+| `/opt/flyp/test/base/bin` | `new-database`, `new-oidc-client`, `new-space-group`, `new-person`, `make-ca`, `check-sign-in`, `flyp-host-metrics` |
 | `/opt/flyp/test/base/ca/flyp-test-ca.crt` | The test certificate authority's public certificate (to trust on test devices) |
 | `/opt/flyp/test/base/data` | Host metrics, proxy aliases, state |
 | `/opt/flyp/test/web`, `/opt/flyp/test/apps` | The Flyp API and web client; the apps (their own READMEs) |

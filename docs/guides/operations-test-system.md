@@ -38,13 +38,22 @@ records the deployed commit and the results in the pull request.
 4. Sign-in: `sudo /opt/flyp/test/base/bin/new-oidc-client <app> "<Name>" <callback> [--group ...]`; the client
    secret is in `/opt/flyp/secrets/authentik/clients/<app>`; issuer `https://auth.<domain>/application/o/<app>/`.
    The app trusts `/opt/flyp/test/base/ca/flyp-test-ca.crt`.
-5. Monitoring: every `flyp-*` container is watched for running, health and restarts without any step. Add an uptime
-   target to `deployment/base/monitoring/alloy/config.alloy` for its health address.
+5. Monitoring: every `flyp-*` container is watched for running, health and restarts without any step. A space's
+   apps get uptime probes by themselves; a new shared service gets a line in `uptime_targets`
+   (`deployment/base/bin/flyp-host-metrics`), see the [monitoring README](../../deployment/base/monitoring/README.md).
+
+**A space is made** (the apps' `new-space`): `sudo /opt/flyp/test/base/bin/new-space-group <space> <owner>...`
+first, so the group `flyp-space-<space>` exists with the owners; then the apps' tool makes the space's clients
+limited to that group (its `FLYP_SPACE_GROUP_PREFIX=flyp-space-`). The space's mail client carries the claim
+`flyp_space=<space>` (the apps' `FLYP_MAIL_CLAIM=flyp_space`), so every owner of a family space reaches its mailbox.
+A new owner later: `new-space-group <space> <username>`; one leaving: `new-space-group --remove-member <space> <username>`.
 
 **A family member joins.** An admin creates a single-use invitation (authentik admin, Directory, Invitations, flow
-`flyp-enrolment`) and sends the link. The member chooses a user name, registers a passkey and is signed in. If they
-lose their only passkey, an admin deletes the old account and sends a new invitation; there is no password to reset.
-A self-service passkey recovery is not built yet (P3).
+`flyp-enrolment`) and sends the link. The member chooses a user name, registers a passkey and is signed in. An admin
+can also make the account directly: `new-person <username> "<Name>"` writes a one-time passkey link on the machine,
+which the admin hands to the person privately; the person opens it, is signed in once and adds a passkey in their
+settings. If they lose their only passkey, the admin runs `new-person --link <username>` and hands over the new link;
+there is no password to reset. A self-service recovery (without an admin) is not built yet (P3).
 
 **An alert fires.** It shows in Grafana (the dashboard's "Firing alerts" table and Alerting). Delivery to the admin
 (alert inbox, mail) is not built yet (P3): someone has to look. The admin reads the alert, follows the log in Loki
@@ -63,11 +72,14 @@ copy failed: read its journal in Loki (`{unit="flyp-ssd-copy.service"}`) and run
 | One shared PostgreSQL 18.7; one database and one login per app, password generated on the machine | owner, 14 December 2026 (P3 brief, tool check report) |
 | Passkeys are the default sign-in; family members have no password | owner, 14 December 2026 (P3 brief) |
 | One local administrator with a generated password is the backup door; it is the only account that signs in with a password | owner, working agreements ("Single sign-on by default"); P3 brief |
+| The backup door is the account marked `flyp_backup_door`, not "any superuser with a password" | base helper, 14 December 2026: people can add a password in their own settings, and that must not turn an admin's passkey sign-in into a password sign-in (P3) |
+| A space's apps are open only to its group `flyp-space-<space>` (its owners); the mail client carries `flyp_space` | owner's main session, 14 December 2026, from the apps part (P3) |
+| An admin can hand out a one-time passkey link (new person or lost passkey) instead of an invitation | base helper, 14 December 2026: test people demo1 and demo2 had to exist before anyone registered a passkey (P3) |
 | Family members join by single-use invitation and register a passkey; no self sign-up | base helper, 14 December 2026: the passkey needs an account first, and an open sign-up page would let anyone in (P3) |
 | OpenID clients allow only the authorization code and refresh grants | base helper, 14 December 2026: authentik 2026.11 requires the list; nothing on the test system needs more (P3) |
 | Containers, disks over 80 percent, the ZFS pool, SMART and the SSD copy (26 hours) raise alerts; alerts show in Grafana | owner, 14 December 2026 (P3 brief); SMART sector counts added because the health verdict alone stays "PASSED" on a disk with unreadable sectors |
 | Alert delivery to the admin (inbox, mail) is still to come (P3) | owner, 14 December 2026 (P3 brief) |
-| Uptime checks for authentik, Grafana and the Flyp API (inside and public) | owner's main session, 14 December 2026 (P3) |
+| Uptime checks for authentik, Grafana, the Flyp API (inside and public), Matrix, MAS, ONLYOFFICE, the mail front (TCP 25) and each space's files, tasks and mail | owner's main session, 14 December 2026 (P3) |
 | Traefik answers every HTTPS name inside the `flyp` network (aliases) | base helper, 14 December 2026: the host firewall drops container traffic to the machine's own address, and changing the firewall is the owner's decision (P3) |
 | Secrets are generated on the machine, root-only, never printed or committed; containers get them through env files read by Compose | owner, working agreements; P3 brief |
 
@@ -82,6 +94,9 @@ copy failed: read its journal in Loki (`{unit="flyp-ssd-copy.service"}`) and run
 - `deployment/base/authentik/blueprints/flyp-sign-in.yaml`: groups, the backup-door policy, the sign-in and
   enrolment flows, the default brand.
 - `deployment/base/bin/check-sign-in`: the end-to-end check of the sign-in rules.
+- `deployment/base/bin/new-space-group` (exit 2 bad space or user name, 1 unknown user or authentik refused) and
+  `deployment/base/bin/new-person` (exit 2 bad arguments or `FLYP_PASSKEY_LINK_HOURS` outside 1 to 168, 1 no such
+  user or group); `new-oidc-client` also exits 1 when a named group does not exist.
 - `deployment/base/monitoring/`: scrape targets and alert rules (`prometheus/`), uptime probes and logs (`alloy/`),
   Grafana sign-in and dashboard; `deployment/base/bin/flyp-host-metrics` with its systemd timers.
 - Settings with defaults and ranges: the READMEs of [proxy](../../deployment/base/proxy/README.md),

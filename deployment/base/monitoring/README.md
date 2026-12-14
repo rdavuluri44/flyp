@@ -10,7 +10,7 @@ Guide: [operations-test-system](../../../docs/guides/operations-test-system.md).
 | Source | How | Alerts (`prometheus/rules.yml`) |
 |---|---|---|
 | Every `flyp-*` container | `flyp-host-metrics host` (every minute) reads Docker: running, health, restarts | `ContainerDown` (2 min), `ContainerUnhealthy` (5 min), `ContainerRestarting` (more than 3 in 30 min) |
-| Web addresses | Alloy's blackbox probes (every 30 s): `auth`, `grafana`, the Flyp API inside (`flyp-api:8000/api/health`) and public (`app.<domain>/api/health`) | `ServiceDown` (2 min), `UptimeChecksMissing`, `ProbedCertificateExpiresSoon` (21 days) |
+| Web addresses and mail | Alloy's blackbox probes (every 30 s) of the targets `flyp-host-metrics` writes to `FLYP_BASE_ROOT/data/uptime/targets.json` each minute: `auth`, `grafana`, the Flyp API inside (`flyp-api:8000/api/health`) and public (`app.<domain>/api/health`), Matrix (`matrix.<domain>/_matrix/client/versions`), MAS (`flyp-mas:8081/health`), ONLYOFFICE (`office.<domain>/healthcheck`), TCP 25 on `flyp-mail-front`, and per space `files-<space>.<domain>/status.php`, `tasks-<space>.<domain>/api/v1/info`, `mail-<space>.<domain>/healthz/live` | `ServiceDown` (2 min), `UptimeChecksMissing`, `ProbedCertificateExpiresSoon` (21 days) |
 | Disks | node_exporter file systems (not ZFS, tmpfs or overlays) | `DiskSpaceOver80Percent` (10 min) |
 | ZFS pools (`FLYP_ZFS_POOLS`) | `zpool list` and `zpool status` | `ZfsPoolNotOnline`, `ZfsPoolErrors` (read, write, checksum or data errors), `ZfsPoolOver80Percent` |
 | SMART | `flyp-host-metrics smart` (every 30 minutes): `smartctl -H -A` per disk | `SmartWarning` (smartctl status bits 2 to 7: failing, attributes past threshold, error log, self-test errors), `SmartUnreadableSectors` (pending or offline-uncorrectable sectors above 0), `SmartReallocatedSectorsGrowing`, `SmartNotRead` |
@@ -32,8 +32,10 @@ recreate. In Grafana, Explore, data source Loki: `{container="flyp-traefik"}` or
 
 ## Adding an uptime check
 
-Add a `target` block to `alloy/config.alloy` (inside address on the `flyp` network, or the public `https://` address,
-which also checks the proxy and the certificate) and deploy `monitoring`. The `ServiceDown` alert covers it.
+A new space is picked up within a minute (its folder under `FLYP_SPACES_DIR`). A new shared service: add a line to
+`uptime_targets` in `bin/flyp-host-metrics` through a pull request, or on one machine put `name|address|module`
+entries in `FLYP_UPTIME_EXTRA` (module `http_2xx` or `tcp_connect`). Public `https://` addresses also check the
+proxy and the certificate. The `ServiceDown` alert covers every target.
 
 ## Grafana sign-in
 
@@ -54,6 +56,9 @@ which also checks the proxy and the certificate) and deploy `monitoring`. The `S
 | `FLYP_GRAFANA_HIDE_LOGIN_FORM` | `false` | `true`, `false` | Hide the local password form; keep `false` while it is the backup door |
 | `FLYP_ZFS_POOLS` | `copies` | space-separated pool names; empty turns the ZFS check off | Pools watched |
 | `FLYP_COPY_UNIT` | `flyp-ssd-copy.service` | a systemd unit; empty turns the check off | The copy job watched |
+| `FLYP_UPTIME_SPACES` | empty (every folder in `FLYP_SPACES_DIR`) | space-separated space names | Spaces whose apps are probed |
+| `FLYP_SPACES_DIR` | `/opt/flyp/test/apps/spaces` | an absolute path | Where the spaces' folders are |
+| `FLYP_UPTIME_EXTRA` | empty | space-separated `name\|address\|module` | More probes on this machine |
 | `FLYP_SMART_DEVICES` | empty (every disk `smartctl --scan` finds) | space-separated device paths | Disks read for SMART |
 | `FLYP_PROMETHEUS_MEMORY` | `512m` | 256m to 2g | Memory limit |
 | `FLYP_GRAFANA_MEMORY` | `384m` | 256m to 1g | Memory limit |
