@@ -1,7 +1,8 @@
 # Flyp API and web client on the test system
 
-Two containers from one image: `flyp-api` (the API and web client) and `flyp-utc` (the UTC worker taking in each
-space's mail and chat; no web port). `flyp-api`, built from `modules/flyp-api/Dockerfile` (the web client is built into it), on the
+Three containers: `flyp-api` (the API and web client) and `flyp-utc` (the UTC worker taking in each space's mail; no
+web port) from one image, and `flyp-utc-crypto` (each space's Matrix device with end-to-end encryption, built from
+`modules/utc-matrix-crypto/Dockerfile`; it hands chat to the API's intake and sends replies; no proxy route). `flyp-api`, built from `modules/flyp-api/Dockerfile` (the web client is built into it), on the
 `flyp` Docker network behind the base proxy at `https://app.<FLYP_TEST_DOMAIN>`, API under `/api`. Its database is
 `flyp_api` on the shared PostgreSQL server.
 
@@ -17,35 +18,41 @@ copied to the base folder on the machine, never committed) with `FLYP_TEST_DOMAI
    `REVISION` file holding the commit id.
 2. As root: `deployment/web/deploy.sh` (or `--env <file>` for another settings file). It:
    - creates the database and login `flyp_api` (`new-database`);
-   - generates the API's server secret once, and gives the container read-only copies of it and of the database
-     password, owned by the container's user (secrets are never printed);
+   - generates the API's server secret and the internal secret (`utc-internal`, shared by the API and the
+     encryption worker) once, and gives the containers read-only copies of them and of the database password, owned
+     by the containers' user (secrets are never printed); makes the crypto store folder `utc-crypto` (mode 700);
    - gives UTC its access to each space (`utc_access.py`, see the UTC guide): the space mail server's administrator
      secret copied for the container user, a Matrix device token per person's space (registered in the Matrix
-     Authentication Service, linked to authentik), and `spaces.json`. With `FLYP_UTC_TEST_PEOPLE=demo2` it also
-     issues a chat token for the test person, used only by the end-to-end check;
+     Authentication Service, linked to authentik), the family space's own Matrix account and device token, each
+     space's crypto store key, and `spaces.json`. With `FLYP_UTC_TEST_PEOPLE=demo2` it also issues two chat tokens
+     for the test person (a plain one and one for its own encrypting client), used only by the end-to-end check;
    - saves the running containers' logs, compressed, under `/var/log/flyp/web` (kept 30 days) before recreating it;
-   - builds the image `flyp-api:<revision>` (base images pinned by digest), starts it, waits until it is healthy and
-     records the revision in the web folder's `REVISION`.
+   - builds the images `flyp-api:<revision>` and `flyp-utc-crypto:<revision>` (base images pinned by digest), starts
+     them, waits until the API is healthy and records the revision in the web folder's `REVISION`.
 3. UTC end to end, on the machine: `sudo deployment/web/e2e-utc.sh` (mail between spaces, chat from demo2, an
-   unknown sender, a subject from two people on two channels, replies by mail and by chat; one line per step; the
-   Flyp API user `demo1` it makes is removed at the end).
+   unknown sender, a subject from two people on two channels, replies by mail and by chat, and an end-to-end encrypted
+   room from demo2's own encrypting client, started next to the check as `flyp-utc-e2e-person` and removed after; one
+   line per step; the Flyp API user `demo1` it makes is removed at the end).
 4. Check from a computer that trusts the test system's certificate authority:
    `python modules/flyp-api/tests/remote_check.py https://app.<domain> --ca <ca file>` (software passkeys; leaves a
    `check-…` user behind).
 
-Memory limits 256 MB for `flyp-api` (`FLYP_API_MEMORY`) and 192 MB for `flyp-utc` (`FLYP_UTC_MEMORY`); measured on
-14 December 2026 after taking in the test spaces: 84 MB and 57 MB. The container runs read-only, as an unprivileged user, with no Linux
+Memory limits 256 MB for `flyp-api` (`FLYP_API_MEMORY`), 192 MB for `flyp-utc` (`FLYP_UTC_MEMORY`) and 256 MB for
+`flyp-utc-crypto` (`FLYP_UTC_CRYPTO_MEMORY`; Node.js heap 160 MB); measured on 14 December 2026 after taking in the
+test spaces and the end-to-end check: 85 MB, 56 MB and 58 MB (two spaces). The container runs read-only, as an unprivileged user, with no Linux
 capabilities. Migrations run at every start (`alembic upgrade head`).
 
 ## Rolling back
 
 Images are kept by revision: set `FLYP_WEB_REVISION` to the previous revision and run
-`docker compose -f deployment/web/compose.yml up -d` from that revision's checkout. Migrations so far only add
+`docker compose -f deployment/web/compose.yml up -d` from that revision's checkout. Going back to a revision without
+the encryption worker leaves its crypto store folder unused (keep it: it holds the devices' identities). Migrations so far only add
 tables; a migration that changes data will say how to go back.
 
 ## Monitoring
 
-Health: `GET /api/health` (database included), used by `flyp-api`'s health check. `flyp-utc` has no web port and
+Health: `GET /api/health` (database included), used by `flyp-api`'s health check; `flyp-utc-crypto` answers
+`GET /health` on its internal port 8010 (each space's device state), used by its health check. `flyp-utc` has no web port and
 no health check: its loops log `utc_source_failed` and retry, and the base monitoring alerts on a container that
 stops or restarts. The API has no metrics
 endpoint yet; uptime checks of `https://app.<domain>/api/health` belong to the base monitoring.

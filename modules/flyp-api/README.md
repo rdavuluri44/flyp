@@ -80,7 +80,8 @@ deployment's environment; an empty value means the default.
 | `FLYP_SERVER_SECRET_FILE` | File holding a random secret used to make up sign-in options for unknown names |
 | `FLYP_COOKIE_SECURE` | `1` (default): the session cookie is `__Host-flyp`, Secure. `0` only for plain-HTTP tests |
 | `FLYP_STATIC_DIR` | Folder of the built web client; set in the image |
-| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
+| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, the encryption worker serving it, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
+| `FLYP_UTC_INTERNAL_SECRET_FILE` | File holding the internal secret shared with the encryption worker (`modules/utc-matrix-crypto`): the worker's intake (`/internal/utc/...`) and the API's calls to the worker. Without it the intake refuses everything |
 
 Secrets (database password, server secret, each space's mail and Matrix access) are files generated on the server, never settings and never in the
 repository.

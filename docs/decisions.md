@@ -5,6 +5,53 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 
 ## 2026-12-14
 
+### UTC reads end-to-end encrypted Matrix rooms: a Node.js encryption worker as the space's device (P9)
+
+- **Asked (14 December 2026, P9 second slice):** let UTC read end-to-end encrypted Matrix rooms on the server, with
+  matrix-js-sdk 45.2.0 and matrix-sdk-crypto-wasm 19.2.0, as the space's own server-side Matrix device; replies to
+  encrypted rooms encrypted by the same worker.
+- **What:** a small Node.js worker, `modules/utc-matrix-crypto` (container `flyp-utc-crypto`), is each space's only
+  Matrix device on the server. It syncs, decrypts, and hands clear text and metadata to the Flyp API's intake
+  (`POST /internal/utc/<space>/chat`, internal network only, internal secret, refused through the proxy), in the shape
+  of a Matrix sync so the index takes it in with the same rules as before. Replies and joins go from the API to the
+  worker (`/v1/spaces/<space>/send`, `/join`), which encrypts where the room is. A message whose key comes late is
+  first shown as waiting and becomes readable when the key arrives. The Python worker no longer syncs Matrix for a
+  space served by the encryption worker. Message text is never logged; matrix-js-sdk's debug logging is switched off.
+- **Trust:** the device uploads its own keys, verifies nobody and cross-signs nothing (the server holds no
+  cross-signing keys; verification stays with the owner in their own Matrix app). It encrypts to all devices of the
+  room's members, like Element. It asks the owner's other devices for missing room keys (matrix-js-sdk turns room key
+  requests off for Element; we turn them on for this device); they answer only once the owner verifies it.
+- **Crypto store:** matrix-js-sdk keeps the Rust crypto store only in IndexedDB, which Node.js lacks. The worker runs
+  it on fake-indexeddb in memory and writes each space's databases to one file (mode 600, folder 700) within half a
+  second of every change; the values are encrypted by the Rust store with a per-space store key kept as a separate
+  secret. Tested: after a restart the device has the same identity keys. **Alternative on record:**
+  matrix-js-sdk's in-memory store with a new device at every start (loses every room key: rejected); our own
+  IndexedDB on SQLite (more code to carry); matrix-bot-sdk with the Rust crypto for Node.js (native bindings, not on
+  the tool check's list).
+- **Owner choices (defaults now):**
+  1. **The family space's chat device:** the family space gets its own Matrix account, named after the space like
+     its mailbox (`@family:<server>` for `family@<domain>`), registered without a sign-in link or password, with one
+     device in the worker. Its owners invite it to family rooms; the owners are known in the family space, so their
+     invitations are joined at once. Why: one device per space, and neither owner's own account can stand for both
+     (it would read only that owner's rooms and mix one person's chats into the family's). Refused if an authentik
+     person has the space's name (the Matrix Authentication Service would otherwise refuse that person's sign-in).
+     Alternatives: a device on each owner's account taking in only rooms shared with the family account; or no chat
+     for family spaces.
+  2. **fake-indexeddb** has one main maintainer (4 other contributors in six months): the maintenance point is not
+     cleanly met, as with the JMAP and WebAuthn libraries. Alternative: our own IndexedDB-on-SQLite layer.
+  3. **matrix-sdk-crypto-wasm 19.2.0 instead of the 18.9.2 matrix-js-sdk 45.2.0 asks for**, raised by an npm
+     override as the brief asked; 19.x changes only APIs we do not call (QR login, room key bundles); unit tests and the
+     end-to-end check pass on 19.2.0. Alternative: stay on 18.9.2 until matrix-js-sdk 45.3.0 (which moves to 19.x).
+- **Limits:** messages sent before the device existed, and from apps that share keys only with cross-signed devices,
+  stay unreadable until the owner verifies the device, and the device cannot answer an interactive verification yet;
+  no key backup; a crash within half a second of a key change can lose that change; the store is on the machine, not
+  yet inside the locked space.
+- **Advisories checked (14 December 2026, GitHub and OSV):** none open for matrix-js-sdk 45.2.0 (newest,
+  GHSA-jx97-gwvc-pfxx, low, fixed 45.1.0), matrix-sdk-crypto-wasm 19.2.0 (none published), fake-indexeddb 6.2.9,
+  loglevel 1.9.2, or any of the 18 production packages in the lock file (OSV batch; `npm audit`: 0).
+- **Where (SOP, guide):** `docs/guides/unified-threaded-communication.md`; module README
+  `modules/utc-matrix-crypto/README.md`.
+
 ### Unified Threaded Communication, first slice: an index on the server, our own thin clients (P9)
 
 - **Owner (14 December 2026):** "continue with UTC"; the design guide's "Unified Threaded Communication" (threads by
