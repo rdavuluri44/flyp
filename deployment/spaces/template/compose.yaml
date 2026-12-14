@@ -9,6 +9,10 @@ x-space: &space
   restart: unless-stopped
   networks:
     flyp: {}
+  # Containers cannot reach the server's own address (the host firewall stops it), so the sign-in address points
+  # straight at Traefik on the flyp network (FLYP_AUTH_ADDRESS, looked up at each deploy).
+  extra_hosts:
+    - ${FLYP_AUTH_HOST:?}:${FLYP_AUTH_ADDRESS:?}
 
 services:
   # Mail, contacts and calendar, over JMAP only (no IMAP or POP). Mail arrives from the mail front and leaves through it.
@@ -195,8 +199,11 @@ services:
       - ${FLYP_SPACE_ROOT}/bridges/whatsapp:/data
     mem_limit: ${FLYP_MEM_SPACE_BRIDGE:?}
 
+  # Started only when the server has Telegram API keys (FLYP_SECRETS/apps/telegram-api.env, from
+  # my.telegram.org): the bridge refuses to start without them.
   telegram:
     <<: *space
+    profiles: [telegram]
     image: dock.mau.dev/mautrix/telegram:v0.2611.0@sha256:fe78dbce96dca82f077371f429776ab1fee3b65ddc83924a257279b142160945
     container_name: flyp-space-${FLYP_SPACE}-telegram
     volumes:

@@ -36,6 +36,9 @@ services:
     container_name: flyp-mas
     restart: unless-stopped
     command: ["server", "--config", "/config/config.yaml"]
+    # Containers cannot reach the server's own address; the sign-in address points straight at Traefik.
+    extra_hosts:
+      - ${FLYP_AUTH_HOST:?}:${FLYP_AUTH_ADDRESS:?}
     volumes:
       - ${FLYP_APPS_ROOT:?}/shared/chat/mas:/config:ro
       # The test system's own certificate authority, so MAS can reach authentik over HTTPS.

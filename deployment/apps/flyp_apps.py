@@ -617,6 +617,12 @@ def network_subnet():
     return subnets[0]
 
 
+def deploy_extra(values):
+    """Values every compose project gets besides the settings: the flyp network's range and the sign-in address
+    inside it (Traefik's address: containers cannot reach the server's own address through the host firewall)."""
+    return {'FLYP_NETWORK_SUBNET': network_subnet(), 'FLYP_AUTH_ADDRESS': container_ip('flyp-traefik')}
+
+
 def container_ip(name):
     out = docker('inspect', '-f', '{{(index .NetworkSettings.Networks "flyp").IPAddress}}', name, capture=True).strip()
     if not out:
@@ -763,7 +769,7 @@ def stack_dir(values, stack):
     target = Path(values['FLYP_APPS_ROOT']) / 'shared' / stack
     target.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(APPS / stack / 'compose.yaml', target / 'compose.yaml')
-    (target / '.env').write_text(compose_env(values, {'FLYP_NETWORK_SUBNET': network_subnet()}))
+    (target / '.env').write_text(compose_env(values, deploy_extra(values)))
     return target
 
 
@@ -876,12 +882,26 @@ def space_secrets(values, space):
     os.chmod(base, 0o711)
 
 
+def telegram_keys(values):
+    """The server's Telegram API id and hash (TELEGRAM_API_ID, TELEGRAM_API_HASH), or None. They come from
+    my.telegram.org with a person's phone number, so the set-up never makes them."""
+    path = Path(values['FLYP_SECRETS']) / 'apps' / 'telegram-api.env'
+    if not path.exists():
+        return None
+    keys = parse_env_file(path.read_text())
+    if keys.get('TELEGRAM_API_ID', '').isdigit() and keys.get('TELEGRAM_API_HASH'):
+        return {'api_id': int(keys['TELEGRAM_API_ID']), 'api_hash': keys['TELEGRAM_API_HASH']}
+    return None
+
+
 def space_bridges(values, space, owners):
     root = Path(values['FLYP_APPS_ROOT']) / 'spaces' / space / 'bridges'
     for kind in BRIDGES:
         tokens = {'as': secret(values, 'spaces/%s/%s-as' % (space, kind)),
                   'hs': secret(values, 'spaces/%s/%s-hs' % (space, kind))}
         config = bridge_config(values, kind, space, owners, tokens, database(values, bridge_names(kind, space)['database']))
+        if kind == 'telegram' and telegram_keys(values):
+            config['network'] = telegram_keys(values)
         path = root / kind / 'config.yaml'
         if not path.exists():
             write_private(path, json.dumps(config, indent=1) + '\n', BRIDGE_UID)
@@ -966,8 +986,10 @@ def space_new(values, space, owners, kind):
     space_secrets(values, space)
     space_bridges(values, space, info['owners'])
     shutil.copyfile(TEMPLATE, root / 'compose.yaml')
-    (root / '.env').write_text(compose_env(values, {
-        'FLYP_SPACE': space, 'FLYP_SPACE_ROOT': str(root), 'FLYP_NETWORK_SUBNET': network_subnet()}))
+    telegram = telegram_keys(values)
+    (root / '.env').write_text(compose_env(values, dict(deploy_extra(values), FLYP_SPACE=space,
+                                                        FLYP_SPACE_ROOT=str(root),
+                                                        COMPOSE_PROFILES='telegram' if telegram else '')))
     compose(root, 'up', '-d')
     result = space_configure(values, space)
     # The front learns the new address, and Synapse the new bridges.
