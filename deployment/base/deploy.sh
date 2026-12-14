@@ -46,9 +46,23 @@ wait_healthy() { # container [seconds]
   done
   echo "deploy.sh: $c not healthy after ${t}s (state: ${s:-missing})" >&2; return 1
 }
+proxy_aliases() { # write the compose override that gives Traefik every HTTPS name as an alias on the flyp network
+  # Containers cannot reach the machine's own address on 443 (the host firewall drops it), so a container that calls
+  # https://auth.<domain> (OpenID discovery, token calls) is answered by Traefik directly through these aliases.
+  # Names: the ones Traefik labels of running containers ask for, plus FLYP_PROXY_NAMES (space-separated).
+  local names out=$FLYP_BASE_ROOT/data/proxy-aliases.yml
+  names=$( { docker ps -q | xargs -r docker inspect -f '{{range $k, $v := .Config.Labels}}{{$v}}{{"\n"}}{{end}}' \
+             | grep -oE "Host\(\`[a-z0-9.-]+\.${FLYP_TEST_DOMAIN//./\\.}\`\)" | sed -E 's/^Host\(`|`\)$//g'
+           for n in auth grafana app ${FLYP_PROXY_NAMES:-}; do echo "$n.$FLYP_TEST_DOMAIN"; done; } | sort -u)
+  { echo 'services:'; echo '  traefik:'; echo '    networks:'; echo '      flyp:'; echo '        aliases:'
+    for n in $names; do echo "          - $n"; done; } > "$out.tmp"
+  chmod 644 "$out.tmp" && mv "$out.tmp" "$out"
+  echo "  proxy aliases: $(echo $names | wc -w) names"
+}
 up() { # stack: start it; a changed file (other than a README) in the stack's folder changes FLYP_CONFIG_HASH and recreates its containers
   FLYP_CONFIG_HASH=$(cd "$HERE/$1" && find . -type f ! -name '*.md' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16) \
-  docker compose --project-directory "$HERE/$1" -f "$HERE/$1/compose.yml" up -d --remove-orphans; }
+  docker compose --project-directory "$HERE/$1" -f "$HERE/$1/compose.yml" \
+    $([[ $1 == proxy ]] && echo "-f $FLYP_BASE_ROOT/data/proxy-aliases.yml") up -d --remove-orphans; }
 
 install -d -m 755 /opt/flyp /opt/flyp/test "$FLYP_BASE_ROOT" "$BIN" "$FLYP_BASE_ROOT/data"
 install -d -m 700 "$FLYP_SECRETS" "$FLYP_SECRETS/base" "$FLYP_SECRETS/db" "$FLYP_SECRETS/authentik"
@@ -62,6 +76,7 @@ for stack in "${stacks[@]}"; do
   case $stack in
     proxy)
       "$BIN/make-ca"
+      proxy_aliases
       up proxy
       wait_healthy flyp-traefik 120;;
     postgres)
