@@ -24,6 +24,7 @@ Runs on the server as root, from a copy of this repository at the commit being d
 | `space configure <name>` | Repeats a space's configuration (mail, Nextcloud apps, sign-in); changes nothing that is right |
 | `space list` | The spaces on this server |
 | `mail sync` | Gives the mail front the routes of every space |
+| `mail check <from> <to>` | Sends from one space to another through JMAP submission and checks it reaches the Inbox |
 | `authentik list` / `authentik clients` | Lists / makes the sign-in clients the apps need, with the base's `new-oidc-client` |
 | `measure` | Memory of every container (`docker stats --no-stream`), per space and for the shared apps, and how many spaces fit in 16 GB |
 

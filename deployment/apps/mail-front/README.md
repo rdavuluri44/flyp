@@ -7,7 +7,8 @@ recipient's own Stalwart** inside their locked space (P3). It holds no mailboxes
 
 **What it accepts (Stalwart's RCPT stage, `allowRelaying`):** a recipient only when (1) it is the address of an
 existing space or one of its plus-addresses, and (2) the sender connects from the home network
-(`FLYP_HOME_NETWORK`) or from a space on the `flyp` network. Every other recipient is refused at RCPT with 5xx, so
+(`FLYP_HOME_NETWORK`) or from a space on the `flyp` network, and (3) a sender address of the Flyp domain comes
+from a space, so the spaces can trust it and skip their spam filter for it. Every other recipient is refused at RCPT with 5xx, so
 the front is no open relay and sends no bounces for unknown addresses. Docker's published port bypasses the host
 firewall, so this check is the one that counts.
 

@@ -50,12 +50,15 @@ and digits, starting with a letter, not a reserved word).
 ### Mail
 
 1. A message for `<name>@<mail domain>` (or `<name>+anything@...`) reaches the **mail front**. The front accepts it
-   only for an existing space's address and only from the home network or from a space; anything else is refused at
-   RCPT with `550 5.7.1 Relay not allowed`.
-2. The front hands it to that space's Stalwart, which files it (spam to Junk).
-3. Mail a person sends from their space to anyone but themselves goes to the front. Another space's address is
-   delivered there; an outside address is refused by the front until the rented server's pipe exists, and the sender
-   gets a bounce from their own space.
+   only for an existing space's address and only from the home network or from a space, and it accepts a sender
+   address of the Flyp domain only from a space; anything else is refused at RCPT with `550 5.7.1 Relay not allowed`.
+2. The front hands it to that space's Stalwart, which files it. Mail from outside goes through the spam filter (spam
+   to Junk); mail from another Flyp space skips it, because SPF and DMARC fail for the internal addresses and the
+   front has already made sure the sender is a space.
+3. Mail a person sends from their space to anyone but themselves goes to the front. Every space has the shared mail
+   domain, but its Stalwart keeps only its own mailbox and passes every other address of the domain on (split
+   delivery) instead of refusing it. Another space's address is delivered there, to the Inbox; an outside address is
+   refused by the front until the rented server's pipe exists, and the sender gets a bounce from their own space.
 4. Nothing on the test system sends mail to the internet: the front's only way out is the pipe
    (`FLYP_MAIL_PIPE_HOST`), empty for now, and its fallback route leads nowhere.
 
@@ -94,6 +97,7 @@ is done later by the person in the Flyp app with their phone; the set-up links n
 | On the test system the front receives only from the home network; no mail with the internet until the rented pipe | owner, P3 brief (14 December 2026) |
 | JMAP only in the spaces: no IMAP or POP | owner, P3 brief (14 December 2026) |
 | One shared PostgreSQL server, a database per app and per space | owner, 14 December 2026 |
+| Mail between spaces goes through the front and lands in the Inbox; a Flyp sender address is accepted only from a space | coordinator, 14 December 2026 (P3), after mail between spaces over JMAP was refused in the sender's own space |
 | Only a space's owners may open its apps (an authentik group per space); the mailbox name comes from the `flyp_space` claim | apps and base helpers, 14 December 2026 (P3): the design gives each space to its owners only |
 | Sign-in through authentik wherever the app supports it | owner, 14 December 2026 |
 | No real WhatsApp or Telegram account is linked by the set-up; nothing signs up to outside services | owner, P3 brief (14 December 2026) |
@@ -110,7 +114,8 @@ is done later by the person in the Flyp app with their phone; the set-up links n
 | Settings, defaults and ranges | `deployment/apps/flyp_apps.py`, `SETTINGS`; listed in `deployment/apps/README.md` and `deployment/spaces/README.md` |
 | Space names | `validate_space_name` (refuses with "A space name is 2 to 20 lower-case letters...", or "...is reserved") |
 | The mail front's rules | `front_rules` (RCPT `allowRelaying`, routes `space-<name>`, `pipe`, `nowhere`), applied by `configure_front` through Stalwart's admin API |
-| A space's mail | `configure_space_mail`, `space_mail_route` (own address local, everything else to `front`) |
+| A space's mail | `configure_space_mail` (the domain's `allowRelaying` for split delivery), `space_mail_route` (own address local, everything else to `front`), `space_spam_rule` (no spam filter for Flyp senders from the flyp network) |
+| Mail check between spaces | `mail_check`, run as `flyp_apps.py mail check <from> <to>`: sends through JMAP submission with a temporary app password made and removed by the recovery administrator, and fails unless the message reaches the recipient's Inbox |
 | Synapse and MAS | `homeserver`, `mas_config`; compose `deployment/apps/chat/compose.yaml` |
 | Bridges | `bridge_config`, `bridge_registration`, `telegram_keys` |
 | Nextcloud apps, office, Recognize, sign-in | `NEXTCLOUD_APPS`, `configure_nextcloud` |
@@ -120,7 +125,7 @@ is done later by the person in the Flyp app with their phone; the set-up links n
 | Tests | `tests/test_flyp_apps.py` |
 
 Refusals people or senders see: `550 5.7.1 Relay not allowed` from the front (unknown address, outside recipient,
-or a sender outside the home network and the spaces).
+a sender outside the home network and the spaces, or a Flyp sender address from outside the spaces).
 
 **What authentik provides (base part), and what is still asked of it:**
 
@@ -135,6 +140,14 @@ or a sender outside the home network and the spaces).
   default `flyp_space`). An owner who is not yet an authentik user is reported by `new-space` and added by running
   it again once they exist.
 - Still asked of the base (P3): test people `demo1` and `demo2`, so a whole sign-in can be tried.
+
+## Mail checked on the test system, 14 December 2026
+
+- From the home network: a space's address and plus-address delivered to that space; an unknown address, an outside
+  address and a Flyp sender address all refused at RCPT with 550.
+- Between spaces through JMAP submission (`mail check family demo1` and `mail check demo1 family`): delivered to the
+  recipient's Inbox. Before the fix the sender's own Stalwart refused the other space's address ("mailbox does not
+  exist"), and mail between spaces sent straight to the front landed in Junk.
 
 ## Checked on the FX processor (AVX, no AVX2), 14 December 2026
 

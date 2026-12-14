@@ -39,7 +39,8 @@ editing and sign-in; then the mail front's routes and Synapse's bridge registrat
 
 - **Mail:** the space's address is `<name>@<mail domain>`, plus-addresses included (`<name>+shop@...`). JMAP only:
   IMAP, POP3, ManageSieve and submission listeners are removed. Mail for the space's own address stays; all other
-  mail goes to the mail front.
+  mail, other spaces' addresses of the same domain included (split delivery), goes to the mail front. Mail from
+  another Flyp space skips the spam filter; check it with `flyp_apps.py mail check <from> <to>`.
 - **Nextcloud's apps** are downloaded from their publishers' releases and checked against the published SHA-256
   (`flyp_apps.py`, `NEXTCLOUD_APPS`); the app store is not used, so a version never moves by itself.
 - **Office editing:** the ONLYOFFICE connector points the browser at `office.<domain>` and talks to the editor on the
