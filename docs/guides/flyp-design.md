@@ -1,6 +1,6 @@
 # Flyp design: a private, contact-centric stack
 
-**Design, nothing built yet** (owner, 13 to 15 December 2026; P6, P7, P8).
+**Design, nothing built yet** (owner, 13 and 14 December 2026; P6, P7, P8).
 
 ## 1. What it is for, and who uses it
 
@@ -213,20 +213,20 @@ lands in the right threads and spaces from the first day.
 | Production on the maintainer's own machine, Ubuntu directly, data disks as an encrypted mirror unlocking automatically at home; the system disk not encrypted | owner, 13 and 14 December 2026 |
 | The rented server is a plain pipe for mail and federation and stores nothing | owner, 14 December 2026 |
 | One shared PostgreSQL server, a separate database per app | owner, 14 December 2026 |
-| One family space per family; sharing by family space, partial shares and full delegation | owner, 14 and 15 December 2026 |
-| Sign-in through authentik; the app's own key; no passwords for family members | owner, 15 December 2026 |
+| One family space per family; sharing by family space, partial shares and full delegation | owner, 14 December 2026 |
+| Sign-in through authentik; the app's own key; no passwords for family members | owner, 14 December 2026 |
 | Keys on one phone and one tablet; one desktop session with a phone scan | owner, 14 December 2026 |
-| A restarted server wakes the devices, which send the key automatically | owner, 15 December 2026 |
+| A restarted server wakes the devices, which send the key automatically | owner, 14 December 2026 |
 | Duress lock with the agreed message | owner, 13 December 2026 |
 | Recovery only through 4 key-trustees, 3 of 4 including a more-trusted one, within 5 hours, to one of 2 recovery addresses; a check every 3 months | owner, 14 December 2026 |
-| Legacy contact after death; 14 days for consent, 60 days of waiting | owner, 15 December 2026 |
-| Children with guardians; leaving the family as above | owner, 15 December 2026 |
+| Legacy contact after death; 14 days for consent, 60 days of waiting | owner, 14 December 2026 |
+| Children with guardians; leaving the family as above | owner, 14 December 2026 |
 | Photos in Nextcloud Memories, recognised at night by Recognize; no cloud AI | owner, 14 December 2026 |
 | Tasks and projects in Vikunja; notes in Nextcloud Notes; one Notes and Tasks screen | owner, 14 December 2026 |
-| Contacts and calendar in Stalwart; Matrix calls among family | owner, 15 December 2026 |
+| Contacts and calendar in Stalwart; Matrix calls among family | owner, 14 December 2026 |
 | Finance is the main selling point, with the scope above | owner, 14 December 2026 |
-| Telegram-style cache on the phone | owner, 15 December 2026 |
-| Android builds with and without Google; iPhone after the other project's iPhone app | owner, 14 and 15 December 2026 |
+| Telegram-style cache on the phone | owner, 14 December 2026 |
+| Android builds with and without Google; iPhone after the other project's iPhone app | owner, 14 December 2026 |
 
 **Considered and set aside (13 and 14 December 2026):**
 

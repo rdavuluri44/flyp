@@ -3,11 +3,11 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
-## 2026-12-15
+## 2026-12-14
 
 ### Flyp's design: locked spaces, Unified Threaded Communication and finance first (P6, P7, P8)
 
-- **Owner (15 December 2026):** "discussion finished, record it", after a design discussion from 13 to 15 December
+- **Owner (14 December 2026):** "discussion finished, record it", after a design discussion from 13 and 14 December
   2026.
 - **What:** every form of communication in one thread by contact and subject (Unified Threaded Communication),
   done on the server, with thin apps for de-Googled Android, Google Play Android and iPhone; each user's data in

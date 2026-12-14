@@ -57,7 +57,7 @@ to be enlarged to about 8 GB, and TrueNAS holds production's backups. Nothing ch
 
 **App:** general · **Also touches:** P3, P5 · **State:** open
 
-**Why:** the owner set out what Flyp is for and settled the design (13 to 15 December 2026).
+**Why:** the owner set out what Flyp is for and settled the design (13 and 14 December 2026).
 **What:** the design guide `docs/guides/flyp-design.md` and the first build for one family on the owner's
 machine: locked per-user spaces, a family space, sign-in, Unified Threaded Communication, finance as the main
 selling point, duress lock, key-trustee recovery and legacy, thin Android and iPhone apps. Build order: the
@@ -67,7 +67,7 @@ the rest. Each tool goes through "Choosing a tool" first.
 III with Ghostfolio, with real Indian statements); memory per locked space measured on the test system; each part's
 own tests when built.
 **Depends on:** P5 for the test system and the production machine.
-**Status:** design recorded 15 December 2026. Production machine install started the same day (owner's "give me
+**Status:** design recorded 14 December 2026. Production machine install started the same day (owner's "give me
 that ubuntu key").
 ### P7 — Stage 2: an own server with memory encryption, friends invited to try
 
