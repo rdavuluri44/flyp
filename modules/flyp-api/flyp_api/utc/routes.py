@@ -20,7 +20,7 @@ from ..security import Refusal
 from ..settings import Config
 from . import index
 from .jmap import Jmap, JmapError
-from .matrix import Matrix, MatrixError
+from .matrix import Matrix, MatrixError, WorkerMatrix
 from .spaces import Space, spaces_of
 
 LIST_LIMIT = 2000  # items read for one list; older ones are reached through their thread
@@ -56,14 +56,22 @@ def default_jmap(space: Space) -> Jmap:
     return Jmap(space.mail.url, space.mail.login())
 
 
-def default_matrix(space: Space) -> Matrix:
+def default_matrix(space: Space, config: Config | None = None) -> Matrix | WorkerMatrix:
+    """The space's Matrix device: through its encryption worker when it has one (replies are then encrypted where
+    the room is), otherwise the plain client."""
+    if space.matrix.worker_url:
+        return WorkerMatrix.from_files(space.name, space.matrix.worker_url,
+                                       config.deployment.utc_internal_secret_file if config else '')
     return Matrix(space.matrix.url, space.matrix.token())
 
 
 def build_router(config: Config, db: Callable, current: Callable, spaces: Callable[[], dict[str, Space]],
                  jmap_for: Callable[[Space], Jmap] = default_jmap,
-                 matrix_for: Callable[[Space], Matrix] = default_matrix) -> APIRouter:
+                 matrix_for: Callable[[Space], Matrix | WorkerMatrix] | None = None) -> APIRouter:
     router = APIRouter(prefix='/api/utc')
+    if matrix_for is None:
+        def matrix_for(space: Space) -> Matrix | WorkerMatrix:
+            return default_matrix(space, config)
 
     # ------------------------------------------------------------------------------------------------ helpers
     def space_of(user: User, name: str) -> Space:

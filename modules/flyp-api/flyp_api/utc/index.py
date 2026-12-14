@@ -112,6 +112,9 @@ async def person_of(s: AsyncSession, ident: UtcIdentity | None) -> UtcPerson | N
 
 
 # ---------------------------------------------------------------------------------------------------- items
+UNREADABLE = 'Encrypted message: not readable in this version'
+UNREADABLE_WAITING = 'Encrypted message: its key has not reached this space yet'
+
 @dataclass
 class NewItem:
     source: str
@@ -145,10 +148,15 @@ async def put_item(s: AsyncSession, space: str, ident: UtcIdentity | None, new: 
         UtcItem.space == space, UtcItem.source == new.source, UtcItem.source_id == new.source_id))
     ).scalar_one_or_none()
     if row is not None:
+        changed = False
+        if row.kind == 'encrypted' and new.kind == 'message':
+            # The room key arrived after the message: the placeholder becomes the readable message.
+            row.kind, row.preview = new.kind, new.preview
+            changed = True
         if new.direction == 'in' and row.spam != new.spam:
             row.spam = new.spam
             row.folder = folder
-        return row, False
+        return row, changed
     row = UtcItem(id=uuid.uuid4(), space=space, source=new.source, source_id=new.source_id,
                   source_thread=new.source_thread, message_id=new.message_id[:998], channel=new.channel,
                   kind=new.kind, direction=new.direction, identity_id=ident.id if ident else None,
@@ -270,8 +278,11 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
     sender = event.get('sender', '')
     sent_at = dt.datetime.fromtimestamp(event.get('origin_server_ts', 0) / 1000, dt.timezone.utc) \
         if event.get('origin_server_ts') else now()
+    if event.get('flyp_encrypted'):
+        row.encrypted = True  # decrypted by the space's encryption worker (or still waiting for its key)
     if kind == 'm.room.encrypted':
-        preview, item_kind = 'Encrypted message: not readable in this version', 'encrypted'
+        preview = (UNREADABLE_WAITING if event.get('flyp_encrypted') else UNREADABLE)
+        item_kind = 'encrypted'
         row.encrypted = True
     else:
         content = event.get('content') or {}

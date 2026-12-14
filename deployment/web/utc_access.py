@@ -7,7 +7,13 @@ For every space the apps part made (`<apps root>/spaces/*/space.json`):
   login). Its secret, made by the apps part, is copied for the API's container user only.
 * **Chat (a person's own space):** the space's Matrix device. The owner is registered in the Matrix Authentication
   Service (linked to their authentik account, so a later browser sign-in is the same Matrix user), and a device
-  token (`FLYPUTC<SPACE>`) is issued once and kept in the secret store. A family space takes in mail only.
+  token (`FLYPUTC<SPACE>`) is issued once and kept in the secret store.
+* **Chat (a family space):** the space has its own Matrix account named after the space (`@<space>:<server>`, like
+  its mailbox `<space>@<domain>`), registered without a sign-in link (nobody signs in as it), with the same kind of
+  device token. Refused when an authentik person has that name.
+* **End-to-end encryption:** each space's device runs in the encryption worker (`flyp-utc-crypto`), whose crypto
+  store is encrypted with a per-space store key made here once (`crypto-key`, 32 random bytes; never rotated, or the
+  store cannot be opened). `spaces.json` names the worker for every space with chat.
 * `spaces.json` for the API and the worker (names, addresses and file paths, no secrets).
 
 Secrets are never printed. Each step can be run again: what exists is checked and left alone.
@@ -15,7 +21,8 @@ Secrets are never printed. Each step can be run again: what exists is checked an
     sudo python3 deployment/web/utc_access.py [--test-people demo2]
 
 `--test-people` also issues chat tokens for test people (used only by the end-to-end check), kept under
-`<secrets>/web/utc-test/`.
+`<secrets>/web/utc-test/`: one for plain requests (`FLYPTEST`) and one for the test person's own encrypting client
+(`FLYPTESTCRYPTO`), with its store key.
 """
 from __future__ import annotations
 
@@ -23,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import secrets as random_secrets
 import subprocess
 import sys
 import urllib.error
@@ -31,6 +39,7 @@ from pathlib import Path
 
 API_UID = 10001
 MAS_UPSTREAM_ID = '01KCHAT0000000000000000000'  # the apps part's authentik provider in MAS (deployment/apps)
+CRYPTO_WORKER = 'http://flyp-utc-crypto:8010'  # deployment/web/compose.yml
 TOKEN = re.compile(r'\bmct_[A-Za-z0-9_]+\b')
 
 
@@ -91,6 +100,25 @@ def ensure_matrix_user(username: str) -> str:
     return 'register failed: ' + (done.stderr.strip().splitlines() or ['?'])[-1][:200]
 
 
+def ensure_space_account(name: str) -> str:
+    """A family space's own Matrix account: no sign-in link and no password; only its device token is used."""
+    if authentik_uid(name) is not None:
+        return 'refused: an authentik person has the name ' + name
+    done = mas('register-user', '--yes', '-d', name.title(), name)
+    if done.returncode == 0:
+        return 'registered'
+    text = (done.stdout + done.stderr).lower()
+    if 'already' in text or 'exists' in text or 'taken' in text:
+        return 'exists'
+    return 'register failed: ' + (done.stderr.strip().splitlines() or ['?'])[-1][:200]
+
+
+def ensure_key(path: Path) -> None:
+    """A store key made once (64 hexadecimal characters); an existing key is never replaced."""
+    if not path.is_file():
+        write_private(path, random_secrets.token_hex(32))
+
+
 def ensure_token(username: str, device: str, store: Path, synapse_ip: str, expected: str) -> str:
     if store.is_file() and token_works(synapse_ip, store.read_text().strip()) == expected:
         return 'kept'
@@ -133,25 +161,35 @@ def main(argv: list[str] | None = None) -> int:
             mail_state = 'ready'
         else:
             mail_state = 'no mail server secret yet'
-        chat_state = 'mail only (family space)' if kind == 'family' else 'no chat server'
-        if kind != 'family' and len(owners) == 1 and synapse_ip:
-            owner = owners[0]
-            user_id = f'@{owner}:{chat_server}'
-            registered = ensure_matrix_user(owner)
+        chat_state = 'no chat server'
+        account = name if kind == 'family' else (owners[0] if len(owners) == 1 else None)
+        if account and synapse_ip:
+            user_id = f'@{account}:{chat_server}'
+            registered = ensure_space_account(name) if kind == 'family' else ensure_matrix_user(account)
             stored = keep_dir / name / 'matrix-token'
-            chat_state = registered + ', ' + ensure_token(owner, 'FLYPUTC' + name.upper(), stored, synapse_ip,
-                                                          user_id)
-            if stored.is_file():
+            chat_state = registered
+            if not registered.startswith('refused'):
+                chat_state += ', ' + ensure_token(account, 'FLYPUTC' + name.upper(), stored, synapse_ip, user_id)
+            if stored.is_file() and not registered.startswith('refused'):
+                ensure_key(keep_dir / name / 'crypto-key')
                 write_private(run_dir / name / 'matrix', stored.read_text().strip(), uid=API_UID)
+                write_private(run_dir / name / 'crypto-key', (keep_dir / name / 'crypto-key').read_text().strip(),
+                              uid=API_UID)
                 entry['matrix'] = {'url': 'http://flyp-synapse:8008', 'user_id': user_id,
-                                   'token_file': f'/run/flyp/utc/{name}/matrix'}
+                                   'token_file': f'/run/flyp/utc/{name}/matrix',
+                                   'worker_url': CRYPTO_WORKER,
+                                   'store_key_file': f'/run/flyp/utc/{name}/crypto-key'}
         entries.append(entry)
         print(f'{name}: mail {mail_state}; chat {chat_state}')
     for person in args.test_people:
         registered = ensure_matrix_user(person)
         state = ensure_token(person, 'FLYPTEST', secrets / 'web' / 'utc-test' / f'{person}-matrix-token', synapse_ip,
                              f'@{person}:{chat_server}')
-        print(f'test person {person}: {registered}, {state}')
+        crypto_state = ensure_token(person, 'FLYPTESTCRYPTO',
+                                    secrets / 'web' / 'utc-test' / f'{person}-matrix-crypto-token', synapse_ip,
+                                    f'@{person}:{chat_server}')
+        ensure_key(secrets / 'web' / 'utc-test' / f'{person}-crypto-key')
+        print(f'test person {person}: {registered}, {state}; encrypting client {crypto_state}')
     write_private(run_dir / 'spaces.json', json.dumps({'spaces': entries}, indent=1), uid=API_UID, mode=0o444)
     os.chown(run_dir, API_UID, API_UID)
     for sub in run_dir.iterdir():

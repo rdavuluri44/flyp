@@ -32,12 +32,14 @@ services:
       FLYP_UTC_PREVIEW_CHARS: ${FLYP_UTC_PREVIEW_CHARS:-}
       FLYP_UTC_JUNK_DAYS: ${FLYP_UTC_JUNK_DAYS:-}
       FLYP_UTC_REPLY_MAX_CHARS: ${FLYP_UTC_REPLY_MAX_CHARS:-}
+      # The encryption worker's intake and calls (internal network only; /internal is not routed by the proxy).
+      FLYP_UTC_INTERNAL_SECRET_FILE: /run/flyp/utc-internal
     volumes:
       - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
     networks: [flyp]
     labels:
       traefik.enable: 'true'
-      traefik.http.routers.flyp-app.rule: Host(`app.${FLYP_TEST_DOMAIN:?}`)
+      traefik.http.routers.flyp-app.rule: Host(`app.${FLYP_TEST_DOMAIN:?}`) && !PathPrefix(`/internal`)
       traefik.http.services.flyp-app.loadbalancer.server.port: '8000'
   # UTC taking-in: mail (JMAP) and chat (Matrix) of every space into the index. Same image, no web port.
   utc:
@@ -68,6 +70,36 @@ services:
       FLYP_UTC_JUNK_DAYS: ${FLYP_UTC_JUNK_DAYS:-}
     volumes:
       - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
+    networks: [flyp]
+  # UTC end-to-end encryption: each space's Matrix device (matrix-js-sdk with the Rust crypto). It syncs, decrypts,
+  # hands events to the API's intake and sends replies for the API. Its crypto store stays on the machine.
+  utc-crypto:
+    build:
+      context: ../..
+      dockerfile: modules/utc-matrix-crypto/Dockerfile
+    image: flyp-utc-crypto:${FLYP_WEB_REVISION:-dev}
+    container_name: flyp-utc-crypto
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    mem_limit: ${FLYP_UTC_CRYPTO_MEMORY:-256m}
+    cpus: 0.5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      FLYP_UTC_SPACES_FILE: /run/flyp/utc/spaces.json
+      FLYP_UTC_INTERNAL_SECRET_FILE: /run/flyp/utc-internal
+      FLYP_UTC_INTAKE_URL: http://flyp-api:8000
+      FLYP_UTC_CRYPTO_STORE_DIR: /var/lib/flyp-utc-crypto
+      FLYP_UTC_CHAT_WAIT_SECONDS: ${FLYP_UTC_CHAT_WAIT_SECONDS:-}
+      FLYP_UTC_CRYPTO_INITIAL_SYNC_LIMIT: ${FLYP_UTC_CRYPTO_INITIAL_SYNC_LIMIT:-}
+      FLYP_UTC_CRYPTO_DECRYPT_WAIT_SECONDS: ${FLYP_UTC_CRYPTO_DECRYPT_WAIT_SECONDS:-}
+      FLYP_UTC_CRYPTO_STORE_WRITE_MS: ${FLYP_UTC_CRYPTO_STORE_WRITE_MS:-}
+    volumes:
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/utc-crypto:/var/lib/flyp-utc-crypto
     networks: [flyp]
 networks:
   flyp:

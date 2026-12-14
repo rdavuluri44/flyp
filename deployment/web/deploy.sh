@@ -39,12 +39,17 @@ echo "== database"
 echo "== secrets"
 install -d -m 700 "$FLYP_SECRETS/web"
 install -d -m 700 "$FLYP_SECRETS/web/run" && chown "$API_UID:$API_UID" "$FLYP_SECRETS/web/run"
-[[ -s $FLYP_SECRETS/web/server-secret ]] || {
-  openssl rand -hex 32 | tr -d '\n' > "$FLYP_SECRETS/web/server-secret.tmp"
-  mv "$FLYP_SECRETS/web/server-secret.tmp" "$FLYP_SECRETS/web/server-secret"
-}
+for name in server-secret utc-internal; do
+  [[ -s $FLYP_SECRETS/web/$name ]] || {
+    openssl rand -hex 32 | tr -d '\n' > "$FLYP_SECRETS/web/$name.tmp"
+    mv "$FLYP_SECRETS/web/$name.tmp" "$FLYP_SECRETS/web/$name"
+  }
+done
+# The encryption worker's crypto store (one file per space), written by the container user only.
+install -d -m 700 "$FLYP_SECRETS/web/utc-crypto" && chown "$API_UID:$API_UID" "$FLYP_SECRETS/web/utc-crypto"
 # The container runs as an unprivileged user: it gets its own read-only copies, readable only by that user.
-for pair in "db-password=$FLYP_SECRETS/db/flyp_api" "server-secret=$FLYP_SECRETS/web/server-secret"; do
+for pair in "db-password=$FLYP_SECRETS/db/flyp_api" "server-secret=$FLYP_SECRETS/web/server-secret" \
+            "utc-internal=$FLYP_SECRETS/web/utc-internal"; do
   target=$FLYP_SECRETS/web/run/${pair%%=*}
   install -m 400 "${pair#*=}" "$target" && chown "$API_UID:$API_UID" "$target"
 done
@@ -54,7 +59,7 @@ FLYP_TEST_DOMAIN=$FLYP_TEST_DOMAIN FLYP_SECRETS=$FLYP_SECRETS python3 "$HERE/utc
 
 echo "== logs of the running containers, kept before they are recreated"
 install -d -m 700 /var/log/flyp/web
-for c in flyp-api flyp-utc; do
+for c in flyp-api flyp-utc flyp-utc-crypto; do
   if docker inspect "$c" >/dev/null 2>&1; then
     docker logs "$c" 2>&1 | gzip > "/var/log/flyp/web/$c-$(date -u +%Y%m%dT%H%M%SZ).log.gz" || true
   fi
@@ -72,7 +77,9 @@ for ((i = 0; i < 120; i += 5)); do
 done
 [[ $s == healthy ]] || { echo "deploy.sh: flyp-api not healthy (state: ${s:-missing})" >&2; exit 1; }
 sleep 5
-[[ $(docker inspect -f '{{.State.Running}}' flyp-utc 2>/dev/null) == true ]] || { echo "deploy.sh: flyp-utc not running" >&2; exit 1; }
+for c in flyp-utc flyp-utc-crypto; do
+  [[ $(docker inspect -f '{{.State.Running}}' $c 2>/dev/null) == true ]] || { echo "deploy.sh: $c not running" >&2; exit 1; }
+done
 install -d -m 755 "$FLYP_WEB_ROOT"
 echo "$rev" > "$FLYP_WEB_ROOT/REVISION"
 echo "flyp-api healthy at https://app.$FLYP_TEST_DOMAIN (revision $rev)"

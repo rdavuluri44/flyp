@@ -33,6 +33,7 @@ from .models import (SPACE_CLOSED_BY_DURESS, SPACE_NEW, SPACE_READY, SPACE_SETTI
 from .security import (DURESS_MESSAGE, Refusal, b64url, from_b64url, hash_pin, new_token, pin_matches,
                        refuse_prf_output, token_hash)
 from .settings import SETTINGS, Config, from_environment
+from .utc import intake as utc_intake
 from .utc import routes as utc_routes
 from .utc import spaces as utc_space_config
 
@@ -551,6 +552,8 @@ def create_app(config: Config | None = None, clock: Callable[[], dt.datetime] = 
     utc_spaces = utc_space_config.load(config.deployment.utc_spaces_file)
     app.include_router(utc_routes.build_router(config, db, current, lambda: utc_spaces, **(utc_sources or {})))
     app.state.utc_spaces = utc_spaces
+    # The encryption worker's intake, on the internal network only (see utc/intake.py).
+    app.include_router(utc_intake.build_intake_router(config, db, lambda: utc_spaces))
 
     # ------------------------------------------------------------------------------------------------ the web client
     if static_dir and static_dir.is_dir():

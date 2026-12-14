@@ -79,6 +79,7 @@ class Deployment:
     cookie_secure: bool = True
     static_dir: str = ''
     utc_spaces_file: str = ''
+    utc_internal_secret_file: str = ''
 
 
 @dataclass(frozen=True)
@@ -131,5 +132,6 @@ def from_environment(env: os._Environ | dict[str, str] = os.environ) -> Config:
         cookie_secure=env.get('FLYP_COOKIE_SECURE', '1') != '0',
         static_dir=env.get('FLYP_STATIC_DIR', ''),
         utc_spaces_file=env.get('FLYP_UTC_SPACES_FILE', ''),
+        utc_internal_secret_file=env.get('FLYP_UTC_INTERNAL_SECRET_FILE', ''),
     )
     return Config(deployment, values)

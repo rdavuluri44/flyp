@@ -7,10 +7,15 @@ The deployment writes one JSON file (`FLYP_UTC_SPACES_FILE`); secrets are separa
                           "addresses": ["<mailbox address>"], "login_as": "admin",
                           "secret_file": "/run/flyp/utc/demo1/mail"},
                  "matrix": {"url": "http://<synapse>:8008", "user_id": "@demo1:<server>",
-                            "token_file": "/run/flyp/utc/demo1/matrix"}}]}
+                            "token_file": "/run/flyp/utc/demo1/matrix",
+                            "worker_url": "http://<crypto worker>:8010",
+                            "store_key_file": "/run/flyp/utc/demo1/crypto-key"}}]}
 
 `mail.login_as` names the mail server's administrator that may act as the mailbox (Stalwart's `<mailbox>%<admin>`
-login); see the guide for why. A space without `matrix` takes in mail only.
+login); see the guide for why. A space without `matrix` takes in mail only. With `matrix.worker_url` the space's
+Matrix device is the end-to-end encryption worker (`modules/utc-matrix-crypto`): it syncs, decrypts and hands the
+events to the API's intake, and replies and joins go through it; without it, the Python worker syncs (unencrypted
+rooms only).
 """
 from __future__ import annotations
 
@@ -41,6 +46,8 @@ class ChatSource:
     url: str
     user_id: str
     token_file: str
+    worker_url: str = ''
+    store_key_file: str = ''
 
     def token(self) -> str:
         return Path(self.token_file).read_text(encoding='utf-8').strip()
@@ -72,7 +79,9 @@ def parse(data: dict) -> dict[str, Space]:
             mail=MailSource(mail['url'].rstrip('/'), mail['account'].lower(),
                             tuple(a.lower() for a in mail.get('addresses', [mail['account']])),
                             mail.get('login_as', ''), mail['secret_file']) if mail else None,
-            matrix=ChatSource(chat['url'].rstrip('/'), chat['user_id'], chat['token_file']) if chat else None)
+            matrix=ChatSource(chat['url'].rstrip('/'), chat['user_id'], chat['token_file'],
+                              chat.get('worker_url', '').rstrip('/'), chat.get('store_key_file', ''))
+            if chat else None)
     return spaces
 
 

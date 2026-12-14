@@ -1,0 +1,23 @@
+{
+  "name": "flyp-utc-matrix-crypto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flyp UTC: the space's server-side Matrix device that reads and writes end-to-end encrypted rooms",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@matrix-org/matrix-sdk-crypto-wasm": "19.2.0",
+    "fake-indexeddb": "6.2.9",
+    "matrix-js-sdk": "45.2.0"
+  },
+  "overrides": {
+    "@matrix-org/matrix-sdk-crypto-wasm": "19.2.0"
+  }
+}

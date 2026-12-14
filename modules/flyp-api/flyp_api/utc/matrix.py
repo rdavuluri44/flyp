@@ -1,14 +1,16 @@
-"""A thin Matrix client-server API client for the space's own device: sync, join, send.
+"""Matrix for the UTC: a thin client-server API client (sync, join, send) and a client of the encryption worker.
 
-End-to-end encrypted rooms are not read in this slice: no Python Matrix library passed the tool check (matrix-nio:
-no release or commit in the last three months; the Rust SDK's crypto has no published Python package). Encrypted
-messages are indexed as "encrypted, not readable yet" so nothing is silently missing; unencrypted and bridged rooms
-(the WhatsApp and Telegram bridges run without encryption) are read in full.
+No Python Matrix library passed the tool check (matrix-nio: no release or commit in the last three months; the Rust
+SDK's crypto has no published Python package). So a space whose `matrix.worker_url` is set is served by the Node.js
+encryption worker (`modules/utc-matrix-crypto`, matrix-js-sdk with the Rust crypto): it is the space's Matrix device,
+decrypts, hands events to the API's intake (`intake.py`) and sends replies, encrypted where the room is
+(`WorkerMatrix`). Without a worker, `Matrix` syncs directly and encrypted messages are indexed as "not readable".
 """
 from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -72,6 +74,44 @@ class Matrix:
         result = await self._request(
             'PUT', f'/_matrix/client/v3/rooms/{quote(room_id, safe="")}/send/m.room.message/{txn}', json=content)
         return result['event_id']
+
+    async def close(self) -> None:
+        await self.http.aclose()
+
+
+class WorkerMatrix:
+    """The same calls as `Matrix` (join, send_text, close), made through the space's encryption worker over the
+    internal network. The worker encrypts in encrypted rooms. Authenticated with the internal secret."""
+
+    def __init__(self, space: str, url: str, secret: str, client: httpx.AsyncClient | None = None):
+        self.space = space
+        self.url = url.rstrip('/')
+        self.headers = {'Authorization': 'Bearer ' + secret}
+        self.http = client or httpx.AsyncClient(timeout=60)
+
+    @classmethod
+    def from_files(cls, space: str, url: str, secret_file: str) -> 'WorkerMatrix':
+        path = Path(secret_file) if secret_file else None
+        return cls(space, url, path.read_text(encoding='utf-8').strip() if path and path.is_file() else '')
+
+    async def _post(self, what: str, body: dict) -> dict:
+        if self.headers['Authorization'] == 'Bearer ':
+            raise MatrixError('utc_internal_secret_missing')
+        r = await self.http.post(f'{self.url}/v1/spaces/{quote(self.space, safe="")}/{what}', json=body,
+                                 headers=self.headers)
+        if r.status_code >= 400:
+            try:
+                code = r.json().get('error', 'error')
+            except ValueError:
+                code = 'error'
+            raise MatrixError(code, r.status_code)
+        return r.json()
+
+    async def join(self, room_id: str) -> None:
+        await self._post('join', {'room_id': room_id})
+
+    async def send_text(self, room_id: str, text: str, reply_to: str = '') -> str:
+        return (await self._post('send', {'room_id': room_id, 'text': text, 'reply_to': reply_to}))['event_id']
 
     async def close(self) -> None:
         await self.http.aclose()

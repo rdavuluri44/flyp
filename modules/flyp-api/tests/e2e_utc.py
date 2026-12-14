@@ -10,7 +10,10 @@ Synapse, it:
 3. sends mail from an unknown outside address to demo1 through the mail front;
 4. signs in to the Flyp API as demo1 with a software passkey and checks: the unknown sender and the first chat
    invitation wait in Requests; accepting demo2 joins the room and the next message lands in demo2's thread;
-   a subject collects items from two people on two channels; replies go back by mail and by chat and arrive.
+   a subject collects items from two people on two channels; replies go back by mail and by chat and arrive;
+5. an end-to-end encrypted room: demo2's own encrypting client (the test person helper, `e2e/person.mjs` of
+   modules/utc-matrix-crypto) creates it and writes; the message is encrypted on the wire, lands readable in demo2's
+   thread in demo1's space, the reply from the Flyp API goes out encrypted and demo2's client decrypts it.
 
 The Flyp API user `demo1` made for the check is removed again at the end (the name stays free for the person's real
 passkey). Prints one line per step, never a secret or a message's content beyond the test texts; exits 1 on the
@@ -126,6 +129,29 @@ class ChatUser:
         r = self.c.get(f'/_matrix/client/v3/rooms/{quote(room, safe="")}/messages', params={'dir': 'b', 'limit': 30})
         r.raise_for_status()
         return r.json()['chunk']
+
+
+class Person:
+    """demo2's own encrypting client (a second Matrix device of demo2), started by e2e-utc.sh."""
+
+    def __init__(self):
+        self.c = httpx.Client(base_url=os.environ.get('FLYP_E2E_PERSON', 'http://flyp-utc-e2e-person:8011'),
+                              timeout=90)
+
+    def ready(self):
+        try:
+            r = self.c.get('/ready')
+            return r.json() if r.status_code == 200 else None
+        except httpx.HTTPError:
+            return None
+
+    def post(self, path, body):
+        r = self.c.post('/' + path, json=body)
+        r.raise_for_status()
+        return r.json()
+
+    def messages(self, room):
+        return self.c.get('/messages', params={'room_id': room}).json()['messages']
 
 
 # ---------------------------------------------------------------------------------------------------- the Flyp API
@@ -282,6 +308,39 @@ def main() -> None:
         thread = browser.get(f"utc/demo1/people/{invite['person']['id']}/items")['items']
         step('the thread with demo2 shows the reply as sent by demo1',
              any(i['direction'] == 'out' and i['preview'] == f'See you then {TAG}' for i in thread))
+
+        # --- an end-to-end encrypted room, from demo2's own encrypting client
+        person = Person()
+        who = wait_for("demo2's encrypting client is ready", person.ready)
+        step(f"demo2's encrypting client is ready (device {who['device_id']})", who['user_id'] == demo2.me)
+        eroom = person.post('room', {'invite': f'@demo1:{CHAT_SERVER}', 'name': f'Secret chat {TAG}'})['room_id']
+        step('demo2 created an encrypted room and invited demo1', bool(eroom))
+        wait_for("demo1's space device joined the encrypted room (demo2 is known)", lambda: any(
+            e.get('type') == 'm.room.member' and e.get('state_key') == f'@demo1:{CHAT_SERVER}'
+            and e['content'].get('membership') == 'join' for e in demo2.messages(eroom)))
+        step("demo1's space device joined the encrypted room by itself (demo2 is known)", True)
+        said = person.post('say', {'room_id': eroom, 'text': f'Encrypted hello {TAG}'})['event_id']
+        wire = next((e for e in demo2.messages(eroom) if e.get('event_id') == said), {})
+        step('the message is encrypted on the wire (m.room.encrypted)', wire.get('type') == 'm.room.encrypted'
+             and 'body' not in (wire.get('content') or {}))
+
+        def secret_item():
+            items = browser.get(f"utc/demo1/people/{invite['person']['id']}/items")['items']
+            return [i for i in items if i['preview'] == f'Encrypted hello {TAG}']
+        secret = wait_for("the encrypted message lands readable in demo2's thread", secret_item)[0]
+        step("the encrypted message lands readable in demo2's thread (Matrix channel)",
+             secret['kind'] == 'message' and secret['channel'] == 'matrix' and secret['folder'] == 'inbox'
+             and secret['can_reply'])
+        r = browser.post(f"utc/demo1/items/{secret['id']}/reply", {'text': f'Encrypted answer {TAG}'})
+        step('reply to the encrypted message sent (through the encryption worker)',
+             r.status_code == 200 and r.json()['channel'] == 'matrix')
+        answer = wait_for("demo2's client decrypts the reply", lambda: [
+            m for m in person.messages(eroom) if m['sender'] == f'@demo1:{CHAT_SERVER}'
+            and m['body'] == f'Encrypted answer {TAG}'])[0]
+        step("demo2's client decrypted the reply, sent encrypted, as an answer to its message",
+             answer['encrypted'] and not answer['failed'] and answer['reply_to'] == said)
+        wire = next((e for e in demo2.messages(eroom) if e.get('event_id') == answer['event_id']), {})
+        step('the reply is encrypted on the wire', wire.get('type') == 'm.room.encrypted')
         step('mail demo1 -> family sent through the front', demo1.send(family.address, f'Groceries {TAG}', 'Milk'))
         wait_for('mail arrived in family', lambda: family.has(f'Groceries {TAG}', demo1.address))
         step('mail arrived in the family mailbox', True)

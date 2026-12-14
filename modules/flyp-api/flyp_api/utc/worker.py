@@ -4,8 +4,9 @@
 
 Mail: a short poll of the space's mail server (`Email/changes` since the last state; setting
 `utc_mail_poll_seconds`). The first run takes in the last `utc_first_import_days` days. Chat: Matrix `/sync` with
-the space's own device, waiting up to `utc_chat_wait_seconds` for new events. Logs carry counts only, never senders,
-subjects or text.
+the space's own device, waiting up to `utc_chat_wait_seconds` for new events, unless the space has an encryption
+worker (`matrix.worker_url`), which then syncs instead and hands its events to the API's intake. Logs carry counts
+only, never senders, subjects or text.
 """
 from __future__ import annotations
 
@@ -107,36 +108,54 @@ def member_names(events: list[dict]) -> dict[str, str]:
             for ev in events if ev.get('type') == 'm.room.member' and ev.get('state_key')}
 
 
+async def owners_known(s: AsyncSession, space: Space) -> None:
+    """In a family space the owners' own Matrix accounts are known: their invitations are joined, their messages go
+    to their threads."""
+    if space.kind != 'family' or not space.matrix or ':' not in space.matrix.user_id:
+        return
+    server = space.matrix.user_id.split(':', 1)[1]
+    for owner in space.owners:
+        await index.identity(s, space.name, 'matrix', f'@{owner}:{server}', known=True)
+
+
+async def take_rooms(s: AsyncSession, config: Config, space: Space, me: str, rooms: dict) -> tuple[int, list[str]]:
+    """Take in one batch of rooms shaped like a Matrix `/sync` response's `rooms` (joined rooms' state and timeline,
+    invitations, rooms left). Used by the chat loop below and by the intake of the encryption worker, which hands
+    decrypted events in the same shape. Returns the number of items taken in and the rooms to join."""
+    await owners_known(s, space)
+    count = 0
+    to_join: list[str] = []
+    for room_id, joined in (rooms.get('join') or {}).items():
+        state_events = (joined.get('state') or {}).get('events') or []
+        timeline = (joined.get('timeline') or {}).get('events') or []
+        row = await index.room(s, space.name, room_id)
+        row.joined = True
+        await index.update_room(s, space.name, me, row, state_events + [
+            ev for ev in timeline if ev.get('type') == 'm.room.member'])
+        names = member_names(state_events + timeline)
+        for event in timeline:
+            if await index.take_chat(s, space.name, me, row, event, config.utc_preview_chars, names):
+                count += 1
+    for room_id, invited in (rooms.get('invite') or {}).items():
+        events = (invited.get('invite_state') or {}).get('events') or []
+        item, join = await index.take_invite(s, space.name, me, room_id, events, member_names(events))
+        if item:
+            count += 1
+        if join:
+            to_join.append(room_id)
+    for room_id in (rooms.get('leave') or {}):
+        row = await index.room(s, space.name, room_id)
+        row.joined = False
+    return count, to_join
+
+
 async def chat_once(factory: async_sessionmaker, config: Config, space: Space, matrix: Matrix, me: str,
                     wait_seconds: int | None = None) -> int:
     async with factory() as s:
         since = (await cursor(s, space.name, 'matrix')).value or None
     data = await matrix.sync(since, config.utc_chat_wait_seconds if wait_seconds is None else wait_seconds)
-    count = 0
-    to_join: list[str] = []
     async with factory() as s:
-        rooms = data.get('rooms') or {}
-        for room_id, joined in (rooms.get('join') or {}).items():
-            state_events = (joined.get('state') or {}).get('events') or []
-            timeline = (joined.get('timeline') or {}).get('events') or []
-            row = await index.room(s, space.name, room_id)
-            row.joined = True
-            await index.update_room(s, space.name, me, row, state_events + [
-                ev for ev in timeline if ev.get('type') == 'm.room.member'])
-            names = member_names(state_events + timeline)
-            for event in timeline:
-                if await index.take_chat(s, space.name, me, row, event, config.utc_preview_chars, names):
-                    count += 1
-        for room_id, invited in (rooms.get('invite') or {}).items():
-            events = (invited.get('invite_state') or {}).get('events') or []
-            item, join = await index.take_invite(s, space.name, me, room_id, events, member_names(events))
-            if item:
-                count += 1
-            if join:
-                to_join.append(room_id)
-        for room_id in (rooms.get('leave') or {}):
-            row = await index.room(s, space.name, room_id)
-            row.joined = False
+        count, to_join = await take_rooms(s, config, space, me, data.get('rooms') or {})
         state = await cursor(s, space.name, 'matrix')
         state.value = data.get('next_batch', state.value)
         state.updated_at = now()
@@ -179,7 +198,8 @@ async def main() -> None:
     for space in spaces.values():
         if space.mail:
             tasks.append(asyncio.create_task(mail_loop(factory, config, space)))
-        if space.matrix:
+        if space.matrix and not space.matrix.worker_url:
+            # With an encryption worker, the worker is the space's Matrix device and hands events to the intake.
             tasks.append(asyncio.create_task(chat_loop(factory, config, space)))
     logs.event('utc_worker_started', count=len(spaces))
     if not tasks:
