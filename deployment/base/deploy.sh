@@ -39,6 +39,12 @@ range FLYP_POSTGRES_MAX_CONNECTIONS 200 50 500
 range FLYP_METRICS_RETENTION 15d 7 90 d
 range FLYP_METRICS_RETENTION_SIZE 4GB 1 20 GB
 range FLYP_LOG_RETENTION 336h 168 2160 h
+range FLYP_ALERT_CHAT_OUTAGE_MINUTES 2 1 60
+range FLYP_ALERT_STILL_FIRING_HOURS 12 1 168
+[[ ${FLYP_ALERT_DIGEST_TIME:-08:00} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] \
+  || { echo "deploy.sh: FLYP_ALERT_DIGEST_TIME=$FLYP_ALERT_DIGEST_TIME is not HH:MM (see the module README)" >&2; exit 2; }
+[[ -e /usr/share/zoneinfo/${FLYP_ALERT_TIMEZONE:-UTC} ]] \
+  || { echo "deploy.sh: FLYP_ALERT_TIMEZONE=$FLYP_ALERT_TIMEZONE is not a time zone name (see the module README)" >&2; exit 2; }
 
 secret() { # file: a random hex secret, created once
   [[ -s $1 ]] || { openssl rand -hex 32 | tr -d '\n' > "$1.tmp" && chmod 600 "$1.tmp" && mv "$1.tmp" "$1"; }
@@ -121,9 +127,25 @@ PY
       "$BIN/new-oidc-client" grafana Grafana "https://grafana.${FLYP_TEST_DOMAIN}/login/generic_oauth" \
         --group "${FLYP_MONITORING_GROUP:-Flyp admins}" --group "authentik Admins" --launch "https://grafana.${FLYP_TEST_DOMAIN}/"
       secret "$FLYP_SECRETS/base/grafana-admin-password"
+      install -d -m 700 "$FLYP_SECRETS/base/alerts"
+      secret "$FLYP_SECRETS/base/alerts/webhook-token"
       env_file "$FLYP_SECRETS/base/grafana.env" \
         GF_SECURITY_ADMIN_PASSWORD="$FLYP_SECRETS/base/grafana-admin-password" \
-        GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET="$FLYP_SECRETS/authentik/clients/grafana"
+        GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET="$FLYP_SECRETS/authentik/clients/grafana" \
+        FLYP_ALERT_RELAY_TOKEN="$FLYP_SECRETS/base/alerts/webhook-token"
+      # The alert room's people: the members of the alert group in authentik, plus FLYP_ALERT_EXTRA_MEMBERS.
+      FLYP_ALERT_MEMBERS=$( { docker exec -i -e G="${FLYP_ALERT_GROUP:-${FLYP_MONITORING_GROUP:-Flyp admins}}" \
+          flyp-authentik-worker ak shell 2>/dev/null <<'PY' | sed -n 's/^member //p'
+import os
+from authentik.core.models import Group
+for g in Group.objects.filter(name=os.environ["G"]):
+    for u in g.users.filter(is_active=True):
+        print("member", u.username)
+PY
+        for m in ${FLYP_ALERT_EXTRA_MEMBERS:-}; do echo "$m"; done; } | sort -u | tr '\n' ' ')
+      export FLYP_ALERT_MEMBERS=${FLYP_ALERT_MEMBERS% }
+      echo "  alert room members: $(wc -w <<<"$FLYP_ALERT_MEMBERS")"
+      "$BIN/flyp-alert-account"
       install -d -m 755 "$FLYP_BASE_ROOT/data/textfile" "$FLYP_BASE_ROOT/data/state" "$FLYP_BASE_ROOT/data/uptime"
       install -m 644 "$HERE/monitoring/systemd/"*.service "$HERE/monitoring/systemd/"*.timer /etc/systemd/system/
       { printf 'FLYP_BASE_ROOT=%s\nFLYP_ZFS_POOLS=%s\nFLYP_COPY_UNIT=%s\nFLYP_SMART_DEVICES=%s\n' \
@@ -136,9 +158,17 @@ PY
       systemctl enable --now flyp-host-metrics.timer flyp-smart-metrics.timer >/dev/null
       systemctl start flyp-host-metrics.service flyp-smart-metrics.service
       up monitoring
-      for c in flyp-prometheus flyp-grafana flyp-loki flyp-alloy flyp-node-exporter flyp-cadvisor; do
+      for c in flyp-prometheus flyp-grafana flyp-loki flyp-alloy flyp-node-exporter flyp-cadvisor flyp-alert-relay; do
         wait_healthy "$c" 300
-      done;;
+      done
+      "$BIN/flyp-alert-rules" "$HERE/monitoring/prometheus/rules.yml"
+      # A token chat no longer accepts (chat's database was reset) is replaced once.
+      rc=0; docker exec flyp-alert-relay python -I /app/relay.py check >/dev/null || rc=$?
+      if ((rc == 3)) && [[ $(docker inspect -f '{{.State.Running}}' flyp-mas 2>/dev/null) == true ]]; then
+        "$BIN/flyp-alert-account" --renew
+        docker restart flyp-alert-relay >/dev/null
+      fi
+      echo "  alert relay: $(docker exec flyp-alert-relay python -I /app/relay.py check || true)";;
   esac
 done
 echo "deployed: ${stacks[*]} at $(cat "$FLYP_BASE_ROOT/REVISION" 2>/dev/null || echo 'unknown revision')"

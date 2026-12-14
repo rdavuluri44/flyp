@@ -31,3 +31,6 @@ scrape_configs:
   - job_name: grafana
     static_configs:
       - targets: [flyp-grafana:3000]
+  - job_name: alert-relay
+    static_configs:
+      - targets: [flyp-alert-relay:9095]

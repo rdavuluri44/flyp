@@ -1,5 +1,8 @@
-# Flyp test system: alert rules. Firing alerts show in Grafana (dashboard "Flyp test system" and Alerting). Delivery
-# to the admin (alert inbox, mail) is not built yet; see docs/guides/operations-test-system.md.
+# Flyp test system: alert rules, the one source for both evaluators. Prometheus evaluates them for its own page and the
+# dashboard's "Firing alerts"; deploy.sh gives the same groups to Grafana (bin/flyp-alert-rules), whose alerting sends
+# them to the "Flyp alerts" chat room through the alert relay: severity "critical" at once, the rest in the daily
+# summary. Keep the layout (two-space groups, four-space rules): flyp-alert-rules splits the file by it.
+# Alert texts carry no secrets. See docs/guides/operations-test-system.md.
 # Host facts (containers, ZFS, SMART, the SSD copy) come from flyp-host-metrics through node_exporter's textfile
 # collector, so they keep working when a container is gone.
 groups:
@@ -121,6 +124,11 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "The certificate of {{ $labels.instance }} expires in {{ $value | humanize }} days"
+      - alert: ProbedCertificateExpiresWithinAWeek
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 7
+        labels: {severity: critical}
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} expires in {{ $value | humanize }} days; run deploy.sh proxy"
   - name: flyp-certificates
     rules:
       - alert: CertificateExpiresSoon
@@ -128,3 +136,26 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "The certificate for {{ $labels.cn }} expires in {{ $value | humanize }} days; run deploy.sh proxy"
+      - alert: CertificateExpiresWithinAWeek
+        expr: (min by (cn) (traefik_tls_certs_not_after) - time()) / 86400 < 7
+        labels: {severity: critical}
+        annotations:
+          summary: "The certificate for {{ $labels.cn }} expires in {{ $value | humanize }} days; run deploy.sh proxy"
+  - name: flyp-alert-delivery
+    rules:
+      - alert: AlertsNotDelivered
+        expr: flyp_alert_relay_outbox > 0 and flyp_alert_relay_oldest_queued_seconds > 1800
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} alert message(s) have waited more than 30 minutes for the chat room; look here in Grafana"
+      - alert: AlertRoomNotReady
+        expr: flyp_alert_relay_room_ready == 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: The alert relay cannot reach the Flyp alerts room (chat down, or its token refused)
+      - alert: DailySummaryMissing
+        expr: flyp_alert_relay_last_digest_timestamp_seconds > 0 and time() - flyp_alert_relay_last_digest_timestamp_seconds > 26 * 3600
+        labels: {severity: warning}
+        annotations:
+          summary: The daily alert summary has not been queued for more than 26 hours

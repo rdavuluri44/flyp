@@ -1,4 +1,4 @@
-# Flyp test system: monitoring (Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor).
+# Flyp test system: monitoring (Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor) and the alert relay.
 # Settings: deployment/base/monitoring/README.md. Adapted from the maintainers' other project
 # (integrations/monitoring/observability, AGPL-3.0-or-later).
 name: flyp-monitoring
@@ -116,6 +116,41 @@ services:
       traefik.enable: "true"
       traefik.http.routers.flyp-grafana.rule: Host(`grafana.${FLYP_TEST_DOMAIN}`)
       traefik.http.services.flyp-grafana.loadbalancer.server.port: "3000"
+  alert-relay:
+    # Our own relay (alert-relay/relay.py, standard library only) on the official Python image the Flyp API uses.
+    image: python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    container_name: flyp-alert-relay
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_ALERT_RELAY_MEMORY:-64m}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: [python, -I, /app/relay.py, serve]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      FLYP_ALERT_SERVER_NAME: matrix.${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}
+      FLYP_ALERT_MATRIX_URL: ${FLYP_ALERT_MATRIX_URL:-http://flyp-synapse:8008}
+      FLYP_ALERT_GRAFANA_URL: https://grafana.${FLYP_TEST_DOMAIN}
+      FLYP_ALERT_MEMBERS: ${FLYP_ALERT_MEMBERS:-}
+      FLYP_ALERT_DIGEST_TIME: ${FLYP_ALERT_DIGEST_TIME:-08:00}
+      FLYP_ALERT_TIMEZONE: ${FLYP_ALERT_TIMEZONE:-UTC}
+      FLYP_ALERT_NOW_SEVERITIES: ${FLYP_ALERT_NOW_SEVERITIES:-critical}
+      FLYP_ALERT_DIGEST_EMPTY: ${FLYP_ALERT_DIGEST_EMPTY:-true}
+      FLYP_ALERT_CHAT_OUTAGE_MINUTES: ${FLYP_ALERT_CHAT_OUTAGE_MINUTES:-2}
+      FLYP_ALERT_STILL_FIRING_HOURS: ${FLYP_ALERT_STILL_FIRING_HOURS:-12}
+    volumes:
+      - ./alert-relay:/app:ro
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/base/alerts:/run/secrets/alerts:ro
+      - alert-relay-data:/data
+    networks: [flyp]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9095/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
   node-exporter:
     image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     container_name: flyp-node-exporter
@@ -162,6 +197,8 @@ volumes:
     name: flyp-alloy-data
   grafana-data:
     name: flyp-grafana-data
+  alert-relay-data:
+    name: flyp-alert-relay-data
 networks:
   flyp:
     external: true
