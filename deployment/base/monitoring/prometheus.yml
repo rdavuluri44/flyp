@@ -1,0 +1,33 @@
+# Flyp test system: what Prometheus scrapes. Every target is on the "flyp" Docker network; nothing is published.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    system: flyp-test
+rule_files:
+  - /etc/prometheus/rules.yml
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+  - job_name: node
+    static_configs:
+      - targets: [flyp-node-exporter:9100]
+  - job_name: containers
+    static_configs:
+      - targets: [flyp-cadvisor:8080]
+  - job_name: traefik
+    static_configs:
+      - targets: [flyp-traefik:8082]
+  - job_name: authentik
+    static_configs:
+      - targets: [flyp-authentik-server:9300]
+  - job_name: loki
+    static_configs:
+      - targets: [flyp-loki:3100]
+  - job_name: alloy
+    static_configs:
+      - targets: [flyp-alloy:12345]
+  - job_name: grafana
+    static_configs:
+      - targets: [flyp-grafana:3000]

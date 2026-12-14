@@ -1,0 +1,101 @@
+# Flyp test system: alert rules. Firing alerts show in Grafana (dashboard "Flyp test system" and Alerting). Delivery
+# to the admin (alert inbox, mail) is not built yet; see docs/guides/operations-test-system.md.
+# Host facts (containers, ZFS, SMART, the SSD copy) come from flyp-host-metrics through node_exporter's textfile
+# collector, so they keep working when a container is gone.
+groups:
+  - name: flyp-containers
+    rules:
+      - alert: ContainerDown
+        expr: flyp_container_running == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Container {{ $labels.name }} is not running"
+      - alert: ContainerUnhealthy
+        expr: flyp_container_healthy == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Container {{ $labels.name }} reports unhealthy"
+      - alert: ContainerRestarting
+        expr: increase(flyp_container_restarts_total[30m]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: "Container {{ $labels.name }} restarted more than 3 times in 30 minutes"
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Metrics of {{ $labels.job }} cannot be read"
+  - name: flyp-host
+    rules:
+      - alert: HostMetricsStale
+        expr: time() - flyp_host_metrics_last_run_timestamp_seconds > 300 or absent(flyp_host_metrics_last_run_timestamp_seconds)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: The host checks (containers, ZFS, copy job) have not reported for 5 minutes
+      - alert: DiskSpaceOver80Percent
+        expr: >
+          (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs|ramfs|zfs|fuse.*"}
+               / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs|ramfs|zfs|fuse.*"}) > 0.80
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+      - alert: ZfsPoolOver80Percent
+        expr: flyp_zpool_capacity_ratio > 0.80
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "ZFS pool {{ $labels.pool }} is {{ $value | humanizePercentage }} full"
+      - alert: ZfsPoolNotOnline
+        expr: flyp_zpool_online == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "ZFS pool {{ $labels.pool }} is not ONLINE"
+      - alert: ZfsPoolErrors
+        expr: flyp_zpool_errors > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "ZFS pool {{ $labels.pool }} reports read, write or checksum errors"
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Less than 10 percent of the host's memory is available
+  - name: flyp-disks
+    rules:
+      - alert: SmartWarning
+        expr: flyp_smart_warning > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Disk {{ $labels.device }} ({{ $labels.model }}) has a SMART warning (smartctl status bits {{ $value }})"
+      - alert: SmartNotRead
+        expr: flyp_smart_read_ok == 0 or time() - flyp_smart_last_run_timestamp_seconds > 7200
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: SMART data could not be read for 2 hours
+  - name: flyp-copy
+    rules:
+      - alert: SsdCopyFailed
+        expr: flyp_copy_failed == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "The SSD copy ({{ $labels.unit }}) failed"
+      - alert: SsdCopyNotRun
+        expr: time() - flyp_copy_last_success_timestamp_seconds > 26 * 3600
+        labels: {severity: critical}
+        annotations:
+          summary: "The SSD copy ({{ $labels.unit }}) has not succeeded for more than 26 hours"
+  - name: flyp-certificates
+    rules:
+      - alert: CertificateExpiresSoon
+        expr: (min by (cn) (traefik_tls_certs_not_after) - time()) / 86400 < 21
+        labels: {severity: warning}
+        annotations:
+          summary: "The certificate for {{ $labels.cn }} expires in {{ $value | humanize }} days; run deploy.sh proxy"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Flyp test system: host facts for monitoring
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/flyp-host-metrics
+ExecStart=/opt/flyp/test/base/bin/flyp-host-metrics host
+Nice=10
