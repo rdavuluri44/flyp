@@ -1,0 +1,250 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Flyp test system: how people sign in. Guide: docs/guides/operations-test-system.md.
+#
+# - Everyone signs in with a passkey (WebAuthn, user verification required). Family members have no password.
+# - The one exception is the backup door: a superuser that still has a usable password (the local administrator
+#   created at first start, its password generated on the machine) signs in with that password.
+# - Family members join through a single-use invitation: they choose a user name, register a passkey and are signed
+#   in. No password is ever set for them.
+version: 1
+metadata:
+  name: Flyp sign-in
+  labels:
+    blueprints.goauthentik.io/description: Passkey sign-in by default, invitation enrolment, password only as the backup door
+entries:
+  # Groups -------------------------------------------------------------------------------------------------------
+  - model: authentik_core.group
+    id: family
+    identifiers:
+      name: Flyp family
+    attrs:
+      is_superuser: false
+  - model: authentik_core.group
+    id: admins
+    identifiers:
+      name: Flyp admins
+    attrs:
+      is_superuser: true
+
+  # Policies -----------------------------------------------------------------------------------------------------
+  - model: authentik_policies_expression.expressionpolicy
+    id: backup-door
+    identifiers:
+      name: flyp-backup-door-account
+    attrs:
+      expression: |
+        # The backup door: a superuser that still has a usable password. Family members never have one.
+        user = request.context.get("pending_user")
+        return bool(user and user.is_active and user.is_superuser and user.has_usable_password())
+  - model: authentik_policies_expression.expressionpolicy
+    id: not-backup-door
+    identifiers:
+      name: flyp-passkey-account
+    attrs:
+      expression: |
+        user = request.context.get("pending_user")
+        return not bool(user and user.is_active and user.is_superuser and user.has_usable_password())
+
+  # Stages -------------------------------------------------------------------------------------------------------
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: passkey-validate
+    identifiers:
+      name: flyp-passkey-validate
+    attrs:
+      device_classes: [webauthn]
+      not_configured_action: deny
+      webauthn_user_verification: required
+  - model: authentik_stages_identification.identificationstage
+    id: identification
+    identifiers:
+      name: flyp-identification
+    attrs:
+      user_fields: [username, email]
+      case_insensitive_matching: true
+      pretend_user_exists: true
+      show_matched_user: true
+      webauthn_stage: !KeyOf passkey-validate
+  - model: authentik_stages_password.passwordstage
+    id: password
+    identifiers:
+      name: flyp-backup-door-password
+    attrs:
+      backends: [authentik.core.auth.InbuiltBackend]
+      failed_attempts_before_cancel: 5
+  - model: authentik_stages_user_login.userloginstage
+    id: login
+    identifiers:
+      name: flyp-login
+    attrs:
+      session_duration: !Format ["hours=%s", !Env [FLYP_SESSION_HOURS, "12"]]
+      remember_me_offset: seconds=0
+
+  # Sign-in flow -------------------------------------------------------------------------------------------------
+  - model: authentik_flows.flow
+    id: authentication
+    identifiers:
+      slug: flyp-authentication
+    attrs:
+      name: Flyp sign-in
+      title: Sign in to Flyp
+      designation: authentication
+      authentication: none
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf authentication
+      stage: !KeyOf identification
+    attrs:
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    id: bind-password
+    identifiers:
+      target: !KeyOf authentication
+      stage: !KeyOf password
+    attrs:
+      order: 20
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf bind-password
+      policy: !KeyOf backup-door
+    attrs:
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    id: bind-passkey
+    identifiers:
+      target: !KeyOf authentication
+      stage: !KeyOf passkey-validate
+    attrs:
+      order: 30
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf bind-passkey
+      policy: !KeyOf not-backup-door
+    attrs:
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf authentication
+      stage: !KeyOf login
+    attrs:
+      order: 100
+
+  # Enrolment by invitation: user name, passkey, signed in. No password. ----------------------------------------
+  - model: authentik_stages_invitation.invitationstage
+    id: invitation
+    identifiers:
+      name: flyp-invitation
+    attrs:
+      continue_flow_without_invitation: false
+  - model: authentik_stages_prompt.prompt
+    id: prompt-username
+    identifiers:
+      name: flyp-enrol-username
+    attrs:
+      field_key: username
+      label: User name
+      type: username
+      required: true
+      placeholder: User name
+      placeholder_expression: false
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: prompt-name
+    identifiers:
+      name: flyp-enrol-name
+    attrs:
+      field_key: name
+      label: Name
+      type: text
+      required: true
+      placeholder: Name
+      placeholder_expression: false
+      order: 1
+  - model: authentik_stages_prompt.prompt
+    id: prompt-email
+    identifiers:
+      name: flyp-enrol-email
+    attrs:
+      field_key: email
+      label: Mail address (optional)
+      type: email
+      required: false
+      placeholder: Mail address
+      placeholder_expression: false
+      order: 2
+  - model: authentik_stages_prompt.promptstage
+    id: enrol-prompt
+    identifiers:
+      name: flyp-enrol-details
+    attrs:
+      fields:
+        - !KeyOf prompt-username
+        - !KeyOf prompt-name
+        - !KeyOf prompt-email
+  - model: authentik_stages_user_write.userwritestage
+    id: enrol-write
+    identifiers:
+      name: flyp-enrol-write
+    attrs:
+      user_creation_mode: always_create
+      create_users_as_inactive: false
+      create_users_group: !KeyOf family
+      user_type: internal
+  - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+    id: passkey-setup
+    identifiers:
+      name: flyp-passkey-setup
+    attrs:
+      friendly_name: Passkey
+      user_verification: required
+      resident_key_requirement: required
+  - model: authentik_flows.flow
+    id: enrolment
+    identifiers:
+      slug: flyp-enrolment
+    attrs:
+      name: Flyp enrolment
+      title: Join Flyp
+      designation: enrollment
+      authentication: require_unauthenticated
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrolment
+      stage: !KeyOf invitation
+    attrs:
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrolment
+      stage: !KeyOf enrol-prompt
+    attrs:
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrolment
+      stage: !KeyOf enrol-write
+    attrs:
+      order: 20
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrolment
+      stage: !KeyOf passkey-setup
+    attrs:
+      order: 30
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf enrolment
+      stage: !KeyOf login
+    attrs:
+      order: 40
+
+  # The default brand uses the Flyp sign-in flow --------------------------------------------------------------------
+  - model: authentik_brands.brand
+    identifiers:
+      domain: authentik-default
+    attrs:
+      branding_title: Flyp
+      flow_authentication: !KeyOf authentication
