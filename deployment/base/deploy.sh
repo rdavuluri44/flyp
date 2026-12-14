@@ -115,11 +115,13 @@ for stack in "${stacks[@]}"; do
       env_file "$FLYP_SECRETS/base/grafana.env" \
         GF_SECURITY_ADMIN_PASSWORD="$FLYP_SECRETS/base/grafana-admin-password" \
         GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET="$FLYP_SECRETS/authentik/clients/grafana"
-      install -d -m 755 "$FLYP_BASE_ROOT/data/textfile" "$FLYP_BASE_ROOT/data/state"
+      install -d -m 755 "$FLYP_BASE_ROOT/data/textfile" "$FLYP_BASE_ROOT/data/state" "$FLYP_BASE_ROOT/data/uptime"
       install -m 644 "$HERE/monitoring/systemd/"*.service "$HERE/monitoring/systemd/"*.timer /etc/systemd/system/
-      printf 'FLYP_BASE_ROOT=%s\nFLYP_ZFS_POOLS=%s\nFLYP_COPY_UNIT=%s\nFLYP_SMART_DEVICES=%s\n' \
-        "$FLYP_BASE_ROOT" "${FLYP_ZFS_POOLS-copies}" "${FLYP_COPY_UNIT:-flyp-ssd-copy.service}" \
-        "${FLYP_SMART_DEVICES:-}" > /etc/default/flyp-host-metrics
+      { printf 'FLYP_BASE_ROOT=%s\nFLYP_ZFS_POOLS=%s\nFLYP_COPY_UNIT=%s\nFLYP_SMART_DEVICES=%s\n' \
+          "$FLYP_BASE_ROOT" "${FLYP_ZFS_POOLS-copies}" "${FLYP_COPY_UNIT:-flyp-ssd-copy.service}" "${FLYP_SMART_DEVICES:-}"
+        printf 'FLYP_TEST_DOMAIN=%s\nFLYP_UPTIME_SPACES="%s"\nFLYP_SPACES_DIR=%s\nFLYP_UPTIME_EXTRA="%s"\n' \
+          "$FLYP_TEST_DOMAIN" "${FLYP_UPTIME_SPACES:-}" "${FLYP_SPACES_DIR:-/opt/flyp/test/apps/spaces}" \
+          "${FLYP_UPTIME_EXTRA:-}"; } > /etc/default/flyp-host-metrics
       chmod 644 /etc/default/flyp-host-metrics
       systemctl daemon-reload
       systemctl enable --now flyp-host-metrics.timer flyp-smart-metrics.timer >/dev/null

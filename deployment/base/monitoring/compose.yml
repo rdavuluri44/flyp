@@ -53,6 +53,7 @@ services:
     volumes:
       - ./alloy:/etc/alloy:ro
       - ${FLYP_BASE_ROOT:-/opt/flyp/test/base}/ca/flyp-test-ca.crt:/etc/flyp/flyp-test-ca.crt:ro
+      - ${FLYP_BASE_ROOT:-/opt/flyp/test/base}/data/uptime:/etc/flyp/uptime:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/log/journal:/var/log/journal:ro
       - /run/log/journal:/run/log/journal:ro

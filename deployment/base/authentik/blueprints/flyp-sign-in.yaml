@@ -193,6 +193,16 @@ entries:
       create_users_as_inactive: false
       create_users_group: !KeyOf family
       user_type: internal
+  # Adding a passkey from the user's settings (after a passkey link from new-person, or on a second device).
+  - model: authentik_flows.flow
+    id: passkey-setup-flow
+    identifiers:
+      slug: flyp-passkey-setup
+    attrs:
+      name: Flyp passkey setup
+      title: Add a passkey
+      designation: stage_configuration
+      authentication: require_authenticated
   - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
     id: passkey-setup
     identifiers:
@@ -201,6 +211,13 @@ entries:
       friendly_name: Passkey
       user_verification: required
       resident_key_requirement: required
+      configure_flow: !KeyOf passkey-setup-flow
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf passkey-setup-flow
+      stage: !KeyOf passkey-setup
+    attrs:
+      order: 0
   - model: authentik_flows.flow
     id: enrolment
     identifiers:

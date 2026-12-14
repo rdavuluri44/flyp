@@ -50,32 +50,17 @@ loki.write "local" {
   }
 }
 
-// Uptime and certificate checks (blackbox probes), pushed to Prometheus. Inside targets are reached on the flyp
-// network; public addresses go through Traefik with the test certificate authority, so the proxy and the certificate
-// are checked too. Add a target here when a service gets a name; alert rules: prometheus/rules.yml (flyp-uptime).
-prometheus.exporter.blackbox "uptime" {
-  config = "{ modules: { http_2xx: { prober: http, timeout: 10s, http: { preferred_ip_protocol: ip4, tls_config: { ca_file: /etc/flyp/flyp-test-ca.crt } } } } }"
+// Uptime and certificate checks (blackbox probes), pushed to Prometheus. The targets are written every minute by
+// flyp-host-metrics into FLYP_BASE_ROOT/data/uptime/targets.json (fixed ones plus each space's apps); inside targets
+// are reached on the flyp network, public addresses go through Traefik with the test certificate authority, so the
+// proxy and the certificate are checked too. Alert rules: prometheus/rules.yml (flyp-uptime).
+local.file "uptime_targets" {
+  filename = "/etc/flyp/uptime/targets.json"
+}
 
-  target {
-    name    = "authentik"
-    address = "https://auth." + sys.env("FLYP_TEST_DOMAIN") + "/-/health/live/"
-    module  = "http_2xx"
-  }
-  target {
-    name    = "grafana"
-    address = "https://grafana." + sys.env("FLYP_TEST_DOMAIN") + "/api/health"
-    module  = "http_2xx"
-  }
-  target {
-    name    = "flyp-api"
-    address = "http://flyp-api:8000/api/health"
-    module  = "http_2xx"
-  }
-  target {
-    name    = "flyp-api-public"
-    address = "https://app." + sys.env("FLYP_TEST_DOMAIN") + "/api/health"
-    module  = "http_2xx"
-  }
+prometheus.exporter.blackbox "uptime" {
+  config  = "{ modules: { http_2xx: { prober: http, timeout: 10s, http: { preferred_ip_protocol: ip4, tls_config: { ca_file: /etc/flyp/flyp-test-ca.crt } } }, tcp_connect: { prober: tcp, timeout: 10s, tcp: { preferred_ip_protocol: ip4 } } } }"
+  targets = encoding.from_json(local.file.uptime_targets.content)
 }
 
 // Each probe keeps its own series: instance = the probed address, probe = the target's name.

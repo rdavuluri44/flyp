@@ -5,7 +5,10 @@
 #   flyp-host-metrics smart   # SMART status of every disk (every 30 minutes, flyp-smart-metrics.timer)
 #
 # Settings come from /etc/default/flyp-host-metrics: FLYP_BASE_ROOT, FLYP_ZFS_POOLS (space-separated, empty = off),
-# FLYP_COPY_UNIT (empty = off), FLYP_SMART_DEVICES (space-separated, empty = every disk smartctl finds).
+# FLYP_COPY_UNIT (empty = off), FLYP_SMART_DEVICES (space-separated, empty = every disk smartctl finds),
+# FLYP_TEST_DOMAIN, FLYP_UPTIME_SPACES (space-separated; empty = every folder in FLYP_SPACES_DIR, default
+# /opt/flyp/test/apps/spaces) and FLYP_UPTIME_EXTRA (space-separated name|address|module entries) for the uptime
+# targets written to FLYP_BASE_ROOT/data/uptime/targets.json.
 # Metric names and alerts: deployment/base/monitoring/README.md.
 set -uo pipefail
 BASE=${FLYP_BASE_ROOT:-/opt/flyp/test/base}
@@ -82,6 +85,33 @@ host() {
   publish host
 }
 
+uptime_targets() { # the uptime probes Alloy runs: fixed ones and each space's apps, as JSON for Alloy
+  local d=${FLYP_TEST_DOMAIN:-} dir=$BASE/data/uptime spaces
+  [[ -n $d ]] || return 0
+  mkdir -p "$dir"
+  spaces=${FLYP_UPTIME_SPACES:-$(find "${FLYP_SPACES_DIR:-/opt/flyp/test/apps/spaces}" -mindepth 1 -maxdepth 1 -type d \
+           -printf '%f\n' 2>/dev/null | grep -E '^[a-z][a-z0-9-]*$' | sort)}
+  {
+    printf '%s\n' \
+      "authentik|https://auth.$d/-/health/live/|http_2xx" \
+      "grafana|https://grafana.$d/api/health|http_2xx" \
+      "flyp-api|http://flyp-api:8000/api/health|http_2xx" \
+      "flyp-api-public|https://app.$d/api/health|http_2xx" \
+      "matrix|https://matrix.$d/_matrix/client/versions|http_2xx" \
+      "mas|http://flyp-mas:8081/health|http_2xx" \
+      "office|https://office.$d/healthcheck|http_2xx" \
+      "mail-front-smtp|flyp-mail-front:25|tcp_connect"
+    for s in $spaces; do
+      printf '%s\n' \
+        "files-$s|https://files-$s.$d/status.php|http_2xx" \
+        "tasks-$s|https://tasks-$s.$d/api/v1/info|http_2xx" \
+        "mail-$s|https://mail-$s.$d/healthz/live|http_2xx"
+    done
+    for extra in ${FLYP_UPTIME_EXTRA:-}; do printf '%s\n' "$extra"; done
+  } | jq -R -s -c 'split("\n") | map(select(length > 0) | split("|") | {name: .[0], address: .[1], module: .[2]})' \
+    > "$dir/targets.json.tmp" && chmod 644 "$dir/targets.json.tmp" && mv "$dir/targets.json.tmp" "$dir/targets.json"
+}
+
 smart() {
   local f=$OUT/smart.prom.tmp devices ok=1
   devices=${FLYP_SMART_DEVICES:-$(smartctl --scan 2>/dev/null | awk '{print $1}')}
@@ -111,7 +141,7 @@ smart() {
 }
 
 case ${1:-} in
-  host) host;;
+  host) host; uptime_targets;;
   smart) smart;;
   *) echo "usage: flyp-host-metrics host|smart" >&2; exit 2;;
 esac
