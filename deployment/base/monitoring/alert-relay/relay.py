@@ -221,6 +221,11 @@ def take(state, payload, cfg, now):
 
 
 def prune(state, now):
+    # Grafana re-sends a firing alert every hour; one not heard of for 3 hours (a test alert, a lost resolution) is
+    # taken as over, so it does not stay "still firing" in every summary.
+    for a in state['alerts'].values():
+        if a['status'] == 'firing' and now - a.get('last', now) > 3 * 3600:
+            a.update(status='resolved', resolved=a['last'], summary=a['summary'] + ' (no longer reported by Grafana)')
     for k in [k for k, a in state['alerts'].items() if a['status'] != 'firing' and (a.get('resolved') or 0) < now - 2 * DAY]:
         del state['alerts'][k]
 

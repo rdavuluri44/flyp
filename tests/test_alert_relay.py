@@ -72,6 +72,14 @@ class Routing(unittest.TestCase):
         relay.prune(s, NOW + 3 * 86400)
         self.assertEqual(s['alerts'], {})
 
+    def test_an_alert_no_longer_reported_leaves_still_firing(self):
+        s = state()
+        relay.take(s, {'alerts': [alert('FlypTestAlert', 'critical')]}, CFG, NOW)
+        relay.prune(s, NOW + 2 * 3600)
+        self.assertEqual(s['alerts']['FlypTestAlert']['status'], 'firing')
+        relay.prune(s, NOW + 4 * 3600)
+        self.assertIn('0 still firing, 1 resolved', relay.digest(s, CFG, NOW + 5 * 3600)[0])
+
     def test_digest_is_due_once_a_day_after_its_time(self):
         st = {}
         due, day = relay.digest_due(st, CFG, 1_800_000_000)  # 2027-01-15 08:00 UTC

@@ -49,6 +49,8 @@ prometheus/rules.yml --(bin/flyp-alert-rules, at deploy)--> Grafana alerting --w
   `FLYP_ALERT_STILL_FIRING_HOURS` while it keeps firing. Everything else (and the critical ones too, for the record)
   goes into the daily summary at `FLYP_ALERT_DIGEST_TIME`: what is still firing and what fired and resolved in the
   last 24 hours. An empty summary is sent too ("nothing to report"), so a missing summary shows that delivery broke.
+  An alert Grafana has not re-sent for 3 hours (a test alert, a lost resolution) counts as over ("no longer
+  reported by Grafana").
 - **Nothing is lost while chat is down.** Every message waits in the relay's outbox (volume `flyp-alert-relay-data`)
   until Synapse takes it. The relay checks Synapse every 15 seconds; when chat was unreachable for at least
   `FLYP_ALERT_CHAT_OUTAGE_MINUTES`, its first message after recovery says so ("Chat (Synapse) was unreachable from
