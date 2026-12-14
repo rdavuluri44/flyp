@@ -28,13 +28,13 @@ services:
       interval: 30s
       timeout: 5s
       retries: 5
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: flyp
-      traefik.http.routers.flyp-${FLYP_SPACE}-mail.rule: Host(`mail-${FLYP_SPACE}.${FLYP_TEST_DOMAIN:?}`)
-      traefik.http.routers.flyp-${FLYP_SPACE}-mail.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT:?}
-      traefik.http.routers.flyp-${FLYP_SPACE}-mail.tls: "true"
-      traefik.http.services.flyp-${FLYP_SPACE}-mail.loadbalancer.server.port: "8080"
+    labels:  # a list, so that Compose fills in ${FLYP_SPACE} in the label names too
+      - "traefik.enable=true"
+      - "traefik.docker.network=flyp"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-mail.rule=Host(`mail-${FLYP_SPACE}.${FLYP_TEST_DOMAIN:?}`)"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-mail.entrypoints=${FLYP_TRAEFIK_ENTRYPOINT:?}"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-mail.tls=true"
+      - "traefik.http.services.flyp-${FLYP_SPACE}-mail.loadbalancer.server.port=8080"
 
   # Cache and locks for Nextcloud (database 0) and the task queue for Paperless (database 1).
   redis:
@@ -86,13 +86,13 @@ services:
       timeout: 10s
       retries: 20
       start_period: 300s
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: flyp
-      traefik.http.routers.flyp-${FLYP_SPACE}-files.rule: Host(`files-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)
-      traefik.http.routers.flyp-${FLYP_SPACE}-files.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT}
-      traefik.http.routers.flyp-${FLYP_SPACE}-files.tls: "true"
-      traefik.http.services.flyp-${FLYP_SPACE}-files.loadbalancer.server.port: "80"
+    labels:  # a list, so that Compose fills in ${FLYP_SPACE} in the label names too
+      - "traefik.enable=true"
+      - "traefik.docker.network=flyp"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-files.rule=Host(`files-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-files.entrypoints=${FLYP_TRAEFIK_ENTRYPOINT}"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-files.tls=true"
+      - "traefik.http.services.flyp-${FLYP_SPACE}-files.loadbalancer.server.port=80"
 
   # Nextcloud's background jobs every 5 minutes: Memories' indexing and Recognize's photo recognition, which the
   # space's maintenance window (flyp_apps.py, FLYP_SPACE_MAINTENANCE_HOUR) keeps to the night.
@@ -147,13 +147,13 @@ services:
       - ${FLYP_SPACE_ROOT}/paperless/export:/usr/src/paperless/export
       - ${FLYP_APPS_ROOT}/ca/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
     mem_limit: ${FLYP_MEM_SPACE_PAPERLESS:?}
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: flyp
-      traefik.http.routers.flyp-${FLYP_SPACE}-docs.rule: Host(`docs-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)
-      traefik.http.routers.flyp-${FLYP_SPACE}-docs.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT}
-      traefik.http.routers.flyp-${FLYP_SPACE}-docs.tls: "true"
-      traefik.http.services.flyp-${FLYP_SPACE}-docs.loadbalancer.server.port: "8000"
+    labels:  # a list, so that Compose fills in ${FLYP_SPACE} in the label names too
+      - "traefik.enable=true"
+      - "traefik.docker.network=flyp"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-docs.rule=Host(`docs-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-docs.entrypoints=${FLYP_TRAEFIK_ENTRYPOINT}"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-docs.tls=true"
+      - "traefik.http.services.flyp-${FLYP_SPACE}-docs.loadbalancer.server.port=8000"
 
   # Tasks and projects: Vikunja. Its configuration file holds the sign-in client's secret, so it is written into
   # the space's secrets folder.
@@ -177,13 +177,13 @@ services:
       - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/vikunja-config.yml:/etc/vikunja/config.yml:ro
       - ${FLYP_APPS_ROOT}/ca/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
     mem_limit: ${FLYP_MEM_SPACE_VIKUNJA:?}
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: flyp
-      traefik.http.routers.flyp-${FLYP_SPACE}-tasks.rule: Host(`tasks-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)
-      traefik.http.routers.flyp-${FLYP_SPACE}-tasks.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT}
-      traefik.http.routers.flyp-${FLYP_SPACE}-tasks.tls: "true"
-      traefik.http.services.flyp-${FLYP_SPACE}-tasks.loadbalancer.server.port: "3456"
+    labels:  # a list, so that Compose fills in ${FLYP_SPACE} in the label names too
+      - "traefik.enable=true"
+      - "traefik.docker.network=flyp"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-tasks.rule=Host(`tasks-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-tasks.entrypoints=${FLYP_TRAEFIK_ENTRYPOINT}"
+      - "traefik.http.routers.flyp-${FLYP_SPACE}-tasks.tls=true"
+      - "traefik.http.services.flyp-${FLYP_SPACE}-tasks.loadbalancer.server.port=3456"
 
   # The space's WhatsApp and Telegram links: Matrix bridges registered with the shared Synapse. Linking an account
   # needs the person's phone, in the Flyp app; nothing is linked by the set-up.

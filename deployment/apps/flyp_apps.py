@@ -438,9 +438,11 @@ def configure_front(values, spaces, client):
     if current != relaying:
         client.singleton('MtaStageRcpt', {'allowRelaying': relaying})
         changed = True
-    if restart_needed:
+    # Stalwart reads listeners, the RCPT rules and routes when it starts (seen on the test system: a changed
+    # allowRelaying had no effect until a restart). A restart takes a few seconds; senders retry.
+    if restart_needed or changed:
         restart('flyp-mail-front', client)
-    return {'spaces_routed': len(spaces), 'changed': changed, 'restarted': restart_needed}
+    return {'spaces_routed': len(spaces), 'changed': changed, 'restarted': restart_needed or changed}
 
 
 def configure_space_mail(values, space, client, with_signin):
@@ -456,8 +458,8 @@ def configure_space_mail(values, space, client, with_signin):
     if space not in accounts:
         client.call('x:Account/set', {'create': {'a': {'@type': 'User', 'name': space, 'domainId': domains[domain],
                                                        'description': 'Space ' + space, 'roles': {'@type': 'User'}}}})
-    stalwart_routes(client, {'front': FRONT_ROUTE}, lambda n: n == 'front')
-    stalwart_route_expression(client, space_mail_route(space, domain))
+    restart_needed = stalwart_routes(client, {'front': FRONT_ROUTE}, lambda n: n == 'front') or restart_needed
+    restart_needed = stalwart_route_expression(client, space_mail_route(space, domain)) or restart_needed
     signin = 'not yet (authentik not ready)'
     if with_signin:
         client_id = 'flyp-%s-mail' % space
