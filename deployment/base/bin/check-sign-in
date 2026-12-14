@@ -8,6 +8,8 @@
 2. A family member (a throwaway user without a password, created and deleted by this check) is asked for a passkey
    and is never offered a password.
 3. An unknown user name is not told apart from a family member (the passkey step, not an error).
+4. An invitation enrols a new family member without a password, up to the passkey registration (a real passkey
+   needs a browser and an authenticator, so that last step is checked by hand).
 
 Secrets are read from FLYP_SECRETS and never printed. Exit 0 when every check passes.
 """
@@ -28,6 +30,7 @@ GRAFANA = f'https://grafana.{DOMAIN}'
 FLOW = 'flyp-authentication'
 WORKER = os.environ.get('FLYP_AUTHENTIK_WORKER', 'flyp-authentik-worker')
 FAMILY_USER = 'p3-check-family-member'
+INVITED_USER = 'p3-check-invited'
 
 
 class Browser:
@@ -41,8 +44,8 @@ class Browser:
         with self.opener.open(urllib.request.Request(url, headers={'Accept': 'text/html'}), timeout=30) as r:
             return r.geturl(), r.read().decode('utf-8', 'replace')
 
-    def flow(self, query, body=None):
-        url = f'{AUTH}/api/v3/flows/executor/{FLOW}/?query=' + urllib.parse.quote(query)
+    def flow(self, query, body=None, slug=FLOW):
+        url = f'{AUTH}/api/v3/flows/executor/{slug}/?query=' + urllib.parse.quote(query)
         headers = {'Accept': 'application/json', 'Content-Type': 'application/json'}
         csrf = next((c.value for c in self.jar if c.name == 'authentik_csrf'), None)
         if csrf:
@@ -62,6 +65,13 @@ def identify(browser, username, next_url='/'):
 def shell(code):
     subprocess.run(['docker', 'exec', '-i', WORKER, 'ak', 'shell'], input=code.encode(), check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def shell_value(code):
+    """Run code in authentik's shell; return what it printed after "VALUE "."""
+    out = subprocess.run(['docker', 'exec', '-i', WORKER, 'ak', 'shell'], input=code.encode(), capture_output=True,
+                         check=True).stdout.decode()
+    return next(line[6:].strip() for line in out.splitlines() if line.startswith('VALUE '))
 
 
 def main():
@@ -113,6 +123,39 @@ u.groups.add(Group.objects.get(name="Flyp family"))
     # 3. An unknown name looks the same as a family member without a passkey.
     _, challenge = identify(Browser(), 'p3-check-nobody')
     check('an unknown name is not offered a password', challenge.get('component') != 'ak-stage-password')
+
+    # 4. Enrolment by invitation.
+    shell('''
+from authentik.stages.invitation.models import Invitation
+from authentik.flows.models import Flow
+Invitation.objects.filter(name="p3-check").delete()
+Invitation.objects.create(name="p3-check", single_use=True, flow=Flow.objects.get(slug="flyp-enrolment"))
+''')
+    token = shell_value('from authentik.stages.invitation.models import Invitation\n'
+                        'print("VALUE", Invitation.objects.get(name="p3-check").invite_uuid.hex)\n')
+    try:
+        b = Browser()
+        query = urllib.parse.urlencode({'itoken': token})
+        b.get(f'{AUTH}/if/flow/flyp-enrolment/?{query}')
+        challenge = b.flow(query, slug='flyp-enrolment')
+        check('an invitation opens the enrolment form', challenge.get('component') == 'ak-stage-prompt')
+        keys = {f.get('field_key') or '' for f in challenge.get('fields', [])}
+        check('the enrolment form asks for no password', not any('password' in k for k in keys))
+        challenge = b.flow(query, {'component': 'ak-stage-prompt', 'username': INVITED_USER, 'name': 'P3 check',
+                                   'email': ''}, slug='flyp-enrolment')
+        check('the next step registers a passkey', challenge.get('component') == 'ak-stage-authenticator-webauthn')
+        state = shell_value('from authentik.core.models import User\n'
+                            f'u = User.objects.get(username="{INVITED_USER}")\n'
+                            'print("VALUE", u.has_usable_password(), "Flyp family" in '
+                            'list(u.groups.values_list("name", flat=True)))\n')
+        check('the new member is in "Flyp family" and has no password', state == 'False True')
+    finally:
+        shell(f'''
+from authentik.core.models import User
+from authentik.stages.invitation.models import Invitation
+User.objects.filter(username="{INVITED_USER}").delete()
+Invitation.objects.filter(name="p3-check").delete()
+''')
 
     print('all sign-in checks passed' if not failures else f'{len(failures)} sign-in check(s) failed')
     return 1 if failures else 0
