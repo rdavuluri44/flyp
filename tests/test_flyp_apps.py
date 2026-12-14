@@ -127,15 +127,14 @@ class Chat(unittest.TestCase):
 
 
 class Authentik(unittest.TestCase):
-    def test_every_space_app_has_a_client_limited_to_the_space_group(self):
-        spaces = {'demo1': {}, 'family': {}}
-        clients = apps.oidc_clients(values(), spaces)
+    def test_every_space_app_has_a_client(self):
+        clients = apps.oidc_clients(values(), {'demo1': {}, 'family': {}})
         self.assertEqual(len(clients), 1 + 4 * 2)
-        text = apps.authentik_blueprint(values(), spaces, lambda c: 'secret-' + c)
-        self.assertIn('group: !KeyOf group-family', text)
-        self.assertIn('"return {\\"flyp_space\\": \\"demo1\\"}"', text)
-        self.assertIn('https://account.test.example.org/upstream/callback/' + apps.MAS_UPSTREAM_ID, text)
-        self.assertEqual(text.count('model: authentik_core.application'), 9)
+        self.assertEqual(clients['flyp-chat'][1],
+                         ['https://account.test.example.org/upstream/callback/' + apps.MAS_UPSTREAM_ID])
+        self.assertEqual(clients['flyp-family-files'][1], ['https://files-family.test.example.org/apps/user_oidc/code'])
+        for client_id in clients:
+            self.assertRegex(client_id, r'^[a-z][a-z0-9-]{0,39}$')
 
 
 class Memory(unittest.TestCase):

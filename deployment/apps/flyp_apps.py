@@ -62,6 +62,10 @@ SETTINGS = {
     'FLYP_CA_CERT': ('/opt/flyp/test/base/ca/flyp-test-ca.crt', 'path', None, "The test certificate authority's public certificate"),
     'FLYP_TRAEFIK_ENTRYPOINT': ('websecure', 'text', None, "Traefik's HTTPS entry point name"),
     'FLYP_AUTH_HOST': ('', 'domain-or-empty', None, 'authentik address; empty means auth.<FLYP_TEST_DOMAIN>'),
+    'FLYP_NEW_OIDC_CLIENT': ('/opt/flyp/test/base/bin/new-oidc-client', 'path', None, "The base's script that makes a sign-in client in authentik"),
+    'FLYP_OIDC_CLIENT_SECRETS': ('/opt/flyp/secrets/authentik/clients', 'path', None, 'Where that script keeps each client secret'),
+    'FLYP_SPACE_GROUP_PREFIX': ('', 'text', None, "Empty: any signed-in person may open a space's apps; set (for example flyp-space-): only members of the authentik group <prefix><space>"),
+    'FLYP_MAIL_CLAIM': ('preferred_username', 'choice', ('preferred_username', 'flyp_space'), "The sign-in claim a space's mail server takes as the mailbox name"),
     # Mail front
     'FLYP_MAIL_FRONT_BIND': ('0.0.0.0', 'text', None, 'Host address the mail front listens on for SMTP'),
     'FLYP_MAIL_FRONT_SMTP_PORT': (25, 'int', (1, 65535), 'Host port of the mail front (SMTP)'),
@@ -227,6 +231,29 @@ def oidc_clients(values, spaces):
                                            ['https://%s/accounts/oidc/authentik/login/callback/' % hosts['docs']], space)
         clients['flyp-%s-tasks' % space] = ('Tasks (%s)' % space, ['https://%s/auth/openid/authentik' % hosts['tasks']], space)
     return clients
+
+
+def client_secret(values, client_id):
+    """A sign-in client's secret, kept by the base's new-oidc-client; empty until the client exists."""
+    path = Path(values['FLYP_OIDC_CLIENT_SECRETS']) / client_id
+    return path.read_text().strip() if path.exists() else ''
+
+
+def ensure_clients(values, spaces):
+    """Make (or update) every sign-in client in authentik with the base's script. Returns the client ids."""
+    script = values['FLYP_NEW_OIDC_CLIENT']
+    if not Path(script).exists():
+        return []
+    made = []
+    for client_id, (name, redirects, space) in sorted(oidc_clients(values, spaces).items()):
+        args = [script, client_id, name, redirects[0]]
+        for extra in redirects[1:]:
+            args += ['--redirect', extra]
+        if space and values['FLYP_SPACE_GROUP_PREFIX']:
+            args += ['--group', values['FLYP_SPACE_GROUP_PREFIX'] + space]
+        run(*args, quiet=True)
+        made.append(client_id)
+    return made
 
 
 def issuer(values, client_id):
@@ -435,8 +462,8 @@ def configure_space_mail(values, space, client, with_signin):
     if with_signin:
         client_id = 'flyp-%s-mail' % space
         directory = {'@type': 'Oidc', 'description': 'Flyp sign-in', 'issuerUrl': issuer(values, client_id),
-                     # authentik puts the space's name in this claim for the space's own clients (see the guide).
-                     'claimUsername': 'flyp_space', 'claimGroups': None, 'claimName': None,
+                     # The mailbox is named after the space; the claim must carry that name (see the guide).
+                     'claimUsername': values['FLYP_MAIL_CLAIM'], 'claimGroups': None, 'claimName': None,
                      'acceptedAudiences': {client_id: True}, 'opaqueTokenValidation': 'none',
                      'unscopedTokens': 'interoperable', 'skipAudienceValidation': False, 'allowIdTokenClaims': False,
                      'allowInvalidCerts': True, 'trustedProvider': False, 'lenientIssuerMatch': False,
@@ -664,8 +691,15 @@ def base_ready(values):
             'authentik': authentik_ready(values)}
 
 
+def authentik_up(values):
+    return https_ok(values, 'https://%s/-/health/live/' % values['FLYP_AUTH_HOST'])
+
+
 def authentik_ready(values, client_id='flyp-chat'):
-    url = issuer(values, client_id) + '.well-known/openid-configuration'
+    return https_ok(values, issuer(values, client_id) + '.well-known/openid-configuration')
+
+
+def https_ok(values, url):
     try:
         import ssl
         context = ssl.create_default_context(cafile=values['FLYP_CA_CERT']) if Path(values['FLYP_CA_CERT']).exists() else None
@@ -689,7 +723,7 @@ def write_chat(values, spaces):
     root = Path(values['FLYP_APPS_ROOT']) / 'shared' / 'chat'
     s = {'macaroon': secret(values, 'chat/macaroon'), 'form': secret(values, 'chat/form'),
          'mas_shared': secret(values, 'chat/mas-shared'), 'mas_encryption': secret(values, 'chat/mas-encryption')}
-    upstream = secret(values, 'oidc/flyp-chat')
+    upstream = client_secret(values, 'flyp-chat')
     synapse_db, mas_db = database(values, 'flyp_synapse'), database(values, 'flyp_mas')
     appservices = root / 'appservices'
     appservices.mkdir(parents=True, exist_ok=True)
@@ -740,6 +774,8 @@ def shared_up(values, only=None):
     prepare_ca(values)
     spaces = spaces_on_server(values)
     done = {}
+    if only in (None, 'chat') and authentik_up(values):
+        done['sign-in clients'] = len(ensure_clients(values, spaces))
     if only in (None, 'mail-front'):
         secret_file = Path(values['FLYP_SECRETS']) / 'apps' / 'mail-front' / 'stalwart.env'
         admin = secret(values, 'mail-front/admin')
@@ -828,7 +864,7 @@ def space_secrets(values, space):
         'PAPERLESS_REDIS': 'redis://:%s@flyp-space-%s-redis:6379/1' % (redis, space),
         'PAPERLESS_ADMIN_USER': 'flyp-admin',
         'PAPERLESS_ADMIN_PASSWORD': secret(values, 'spaces/%s/paperless-admin' % space),
-        'PAPERLESS_SOCIALACCOUNT_PROVIDERS': paperless_providers(values, space, secret(values, 'oidc/flyp-%s-docs' % space)),
+        'PAPERLESS_SOCIALACCOUNT_PROVIDERS': paperless_providers(values, space, client_secret(values, 'flyp-%s-docs' % space)),
     }))
     vikunja_secret = secret(values, 'spaces/%s/vikunja-key' % space)
     write_private(base / 'vikunja.env', env_lines({
@@ -836,7 +872,7 @@ def space_secrets(values, space):
         'VIKUNJA_SERVICE_SECRET': vikunja_secret, 'VIKUNJA_SERVICE_JWTSECRET': vikunja_secret}))
     # Read by Vikunja (uid 1000) inside its container.
     write_private(base / 'vikunja-config.yml',
-                  vikunja_config(values, space, secret(values, 'oidc/flyp-%s-tasks' % space)), VIKUNJA_UID)
+                  vikunja_config(values, space, client_secret(values, 'flyp-%s-tasks' % space)), VIKUNJA_UID)
     os.chmod(base, 0o711)
 
 
@@ -900,7 +936,7 @@ def configure_nextcloud(values, space, with_signin):
         client_id = 'flyp-%s-files' % space
         occ(space, 'config:app:set', 'user_oidc', 'allow_multiple_user_backends', '--value=1')
         occ(space, 'user_oidc:provider', 'authentik', '--clientid=' + client_id,
-            '--clientsecret=' + secret(values, 'oidc/' + client_id),
+            '--clientsecret=' + client_secret(values, client_id),
             '--discoveryuri=' + issuer(values, client_id) + '.well-known/openid-configuration',
             '--mapping-uid=preferred_username', '--unique-uid=0', '--check-bearer=1', '--scope=openid email profile')
         signin = 'through authentik'
@@ -925,6 +961,8 @@ def space_new(values, space, owners, kind):
     info = json.loads(info_path.read_text()) if info_path.exists() else {
         'name': space, 'kind': kind, 'owners': owners, 'created': time.strftime('%Y-%m-%d')}
     info_path.write_text(json.dumps(info, indent=1) + '\n')
+    if authentik_up(values):
+        ensure_clients(values, spaces_on_server(values))
     space_secrets(values, space)
     space_bridges(values, space, info['owners'])
     shutil.copyfile(TEMPLATE, root / 'compose.yaml')
@@ -949,47 +987,6 @@ def space_configure(values, space):
                          check=False, capture=True).strip() == 'healthy', 'Nextcloud', seconds=900)
     files = configure_nextcloud(values, space, with_signin)
     return {'space': space, 'mail': mail, 'files': files}
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# authentik: what the apps need, as a blueprint the base's authentik can load
-# ---------------------------------------------------------------------------------------------------------------
-def authentik_blueprint(values, spaces, client_secret):
-    """A blueprint (authentik's own format) with one OAuth2 provider and application per client, a group per space
-    that alone may use the space's applications, and a scope mapping that tells the space's mail server which space
-    a sign-in is for (claim flyp_space)."""
-    q = json.dumps
-    out = ['version: 1', 'metadata:', '  name: Flyp apps (P3)', 'entries:']
-    found = lambda model, field, value: '!Find [%s, [%s, %s]]' % (model, field, q(value))
-    for space, info in sorted(spaces.items()):
-        out += ['- model: authentik_core.group', '  id: group-%s' % space, '  identifiers:',
-                '    name: %s' % q('flyp-space-' + space), '  attrs: {}',
-                '- model: authentik_providers_oauth2.scopemapping', '  id: scope-%s' % space, '  identifiers:',
-                '    name: %s' % q('Flyp space ' + space), '  attrs:', '    scope_name: flyp_space',
-                '    expression: %s' % q('return {"flyp_space": "%s"}' % space)]
-    for client_id, (name, redirects, space) in sorted(oidc_clients(values, spaces).items()):
-        mappings = ['      - ' + found('authentik_providers_oauth2.scopemapping', 'managed',
-                                         'goauthentik.io/providers/oauth2/scope-' + s) for s in ('openid', 'email', 'profile')]
-        if space:
-            mappings.append('      - !KeyOf scope-%s' % space)
-        out += ['- model: authentik_providers_oauth2.oauth2provider', '  id: provider-%s' % client_id, '  identifiers:',
-                '    name: %s' % q(client_id), '  attrs:', '    client_type: confidential',
-                '    client_id: %s' % q(client_id), '    client_secret: %s' % q(client_secret(client_id)),
-                '    authorization_flow: ' + found('authentik_flows.flow', 'slug',
-                                                  'default-provider-authorization-implicit-consent'),
-                '    invalidation_flow: ' + found('authentik_flows.flow', 'slug', 'default-provider-invalidation-flow'),
-                '    signing_key: ' + found('authentik_crypto.certificatekeypair', 'name', 'authentik Self-signed Certificate'),
-                '    sub_mode: user_username', '    include_claims_in_id_token: true',
-                '    redirect_uris:'] + ['      - matching_mode: strict\n        url: %s' % q(u) for u in redirects] + [
-                '    property_mappings:'] + mappings + [
-                '- model: authentik_core.application', '  id: app-%s' % client_id, '  identifiers:',
-                '    slug: %s' % q(client_id), '  attrs:', '    name: %s' % q(name),
-                '    provider: !KeyOf provider-%s' % client_id, '    policy_engine_mode: any']
-        if space:
-            out += ['- model: authentik_policies.policybinding', '  identifiers:',
-                    '    target: !KeyOf app-%s' % client_id, '    group: !KeyOf group-%s' % space, '    order: 0',
-                    '  attrs: {}']
-    return '\n'.join(out) + '\n'
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1058,7 +1055,7 @@ def main(argv=None):
     mail = sub.add_parser('mail')
     mail.add_argument('action', choices=['sync'])
     auth = sub.add_parser('authentik')
-    auth.add_argument('action', choices=['blueprint', 'clients'])
+    auth.add_argument('action', choices=['clients', 'list'])
     sub.add_parser('measure')
     sub.add_parser('ready')
     args = parser.parse_args(argv)
@@ -1093,16 +1090,11 @@ def main(argv=None):
         print(json.dumps(shared_up(values, 'mail-front'), indent=1))
     elif args.command == 'authentik':
         spaces = spaces_on_server(values)
-        if args.action == 'clients':
+        if args.action == 'list':
             for client_id, (name, redirects, space_) in sorted(oidc_clients(values, spaces).items()):
                 print(client_id, ' '.join(redirects))
         else:
-            target = Path(values['FLYP_APPS_ROOT']) / 'authentik' / 'flyp-apps.yaml'
-            text = authentik_blueprint(values, spaces, lambda c: secret(values, 'oidc/' + c))
-            # authentik's worker reads it (uid 1000); it holds the client secrets, so nobody else may.
-            write_private(target, text, 1000, 1000, 0o600)
-            os.chmod(target.parent, 0o755)
-            print('blueprint written: %s (%d clients)' % (target, len(oidc_clients(values, spaces))))
+            print(json.dumps({'clients': ensure_clients(values, spaces)}, indent=1))
     elif args.command == 'measure':
         print(json.dumps(measure(), indent=1))
     return 0
