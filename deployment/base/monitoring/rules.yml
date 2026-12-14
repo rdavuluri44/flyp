@@ -74,6 +74,16 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "Disk {{ $labels.device }} ({{ $labels.model }}) has a SMART warning (smartctl status bits {{ $value }})"
+      - alert: SmartUnreadableSectors
+        expr: flyp_smart_attribute_raw{id=~"197|198"} > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Disk {{ $labels.device }}: {{ $value }} sectors {{ $labels.name }}; plan to replace it"
+      - alert: SmartReallocatedSectorsGrowing
+        expr: increase(flyp_smart_attribute_raw{id="5"}[1d]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Disk {{ $labels.device }} reallocated more sectors in the last day"
       - alert: SmartNotRead
         expr: flyp_smart_read_ok == 0 or time() - flyp_smart_last_run_timestamp_seconds > 7200
         for: 10m

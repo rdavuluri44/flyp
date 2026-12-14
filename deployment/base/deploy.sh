@@ -82,7 +82,7 @@ for stack in "${stacks[@]}"; do
       wait_healthy flyp-authentik-worker 600;;
     monitoring)
       "$BIN/new-oidc-client" grafana Grafana "https://grafana.${FLYP_TEST_DOMAIN}/login/generic_oauth" \
-        --group "${FLYP_MONITORING_GROUP:-Flyp admins}" --launch "https://grafana.${FLYP_TEST_DOMAIN}/"
+        --group "${FLYP_MONITORING_GROUP:-Flyp admins}" --group "authentik Admins" --launch "https://grafana.${FLYP_TEST_DOMAIN}/"
       secret "$FLYP_SECRETS/base/grafana-admin-password"
       env_file "$FLYP_SECRETS/base/grafana.env" \
         GF_SECURITY_ADMIN_PASSWORD="$FLYP_SECRETS/base/grafana-admin-password" \

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Flyp test system: an OpenID Connect client in authentik for one app.
 #
-#   sudo new-oidc-client <slug> <name> <redirect-uri> [--redirect <uri>]... [--group <authentik group>] [--launch <url>]
+#   sudo new-oidc-client <slug> <name> <redirect-uri> [--redirect <uri>]... [--group <authentik group>]... [--launch <url>]
 #                        [--public]
 #
 # <slug>: lower-case letters, digits and "-", at most 40 characters; it is also the client id.
 # Writes a blueprint (provider and application) into FLYP_SECRETS/authentik/blueprints/client-<slug>.yaml, which
 # authentik reads from /blueprints/flyp-clients, and applies it at once. A confidential client's secret is generated
 # once into FLYP_SECRETS/authentik/clients/<slug> (root, mode 600; the secret only, no newline) and is never printed.
-# --group: only members of that group may use the app (default: every signed-in user).
+# --group: only members of the named groups may use the app (default: every signed-in user).
 # --public: a public client (PKCE, no secret), for apps that run in a browser or on a phone.
 # Running it again keeps the secret and updates the redirect addresses, group and launch address.
 # Issuer: https://auth.<FLYP_TEST_DOMAIN>/application/o/<slug>/ (discovery under .well-known/openid-configuration).
@@ -18,18 +18,18 @@ umask 077
 usage() { sed -n '4,6p' "$0" >&2; exit 2; }
 (($# >= 3)) || usage
 slug=$1 name=$2; redirects=("$3"); shift 3
-group='' launch='' client_type=confidential
+groups=() launch='' client_type=confidential
 while (($#)); do
   case "$1" in
     --redirect) redirects+=("$2"); shift 2;;
-    --group) group=$2; shift 2;;
+    --group) groups+=("$2"); shift 2;;
     --launch) launch=$2; shift 2;;
     --public) client_type=public; shift;;
     *) usage;;
   esac
 done
 [[ "$slug" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || { echo "new-oidc-client: bad slug" >&2; exit 2; }
-for v in "$name" "$group" "$launch" "${redirects[@]}"; do
+for v in "$name" "$launch" "${redirects[@]}" "${groups[@]}"; do
   [[ "$v" != *[\"\\$'\n']* ]] || { echo "new-oidc-client: quotes, backslashes and new lines are not allowed" >&2; exit 2; }
 done
 for r in "${redirects[@]}"; do [[ "$r" =~ ^https?:// ]] || { echo "new-oidc-client: redirect must be a URL" >&2; exit 2; }; done
@@ -87,16 +87,17 @@ EOF
       policy_engine_mode: any
       meta_launch_url: "$launch"
 EOF
-  if [[ -n $group ]]; then
+  i=0
+  for g in "${groups[@]}"; do
     cat <<EOF
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf application
-      group: !Find [authentik_core.group, [name, "$group"]]
+      group: !Find [authentik_core.group, [name, "$g"]]
     attrs:
-      order: 0
+      order: $((i++))
 EOF
-  fi
+  done
 } > "$bp.tmp"
 chown 1000:1000 "$bp.tmp" && chmod 600 "$bp.tmp" && mv "$bp.tmp" "$bp"
 
