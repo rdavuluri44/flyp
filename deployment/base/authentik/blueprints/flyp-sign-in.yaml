@@ -2,8 +2,9 @@
 # Flyp test system: how people sign in. Guide: docs/guides/operations-test-system.md.
 #
 # - Everyone signs in with a passkey (WebAuthn, user verification required). Family members have no password.
-# - The one exception is the backup door: a superuser that still has a usable password (the local administrator
-#   created at first start, its password generated on the machine) signs in with that password.
+# - The one exception is the backup door: the superuser marked with the attribute flyp_backup_door (deploy.sh marks
+#   the local administrator created at first start, whose password is generated on the machine) signs in with its
+#   password. A password anyone else sets in their settings never opens the password step.
 # - Family members join through a single-use invitation: they choose a user name, register a passkey and are signed
 #   in. No password is ever set for them.
 version: 1
@@ -33,9 +34,10 @@ entries:
       name: flyp-backup-door-account
     attrs:
       expression: |
-        # The backup door: a superuser that still has a usable password. Family members never have one.
+        # The backup door: the superuser marked flyp_backup_door (set by deploy.sh on the local administrator)
+        # that has a password. A password someone adds in their settings never opens the password step.
         user = request.context.get("pending_user")
-        return bool(user and user.is_active and user.is_superuser and user.has_usable_password())
+        return bool(user and user.is_active and user.is_superuser and user.attributes.get("flyp_backup_door") is True and user.has_usable_password())
   - model: authentik_policies_expression.expressionpolicy
     id: not-backup-door
     identifiers:
@@ -43,7 +45,7 @@ entries:
     attrs:
       expression: |
         user = request.context.get("pending_user")
-        return not bool(user and user.is_active and user.is_superuser and user.has_usable_password())
+        return not bool(user and user.is_active and user.is_superuser and user.attributes.get("flyp_backup_door") is True and user.has_usable_password())
 
   # Stages -------------------------------------------------------------------------------------------------------
   - model: authentik_stages_authenticator_validate.authenticatorvalidatestage

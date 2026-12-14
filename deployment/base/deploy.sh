@@ -107,7 +107,16 @@ for stack in "${stacks[@]}"; do
       install -d -m 700 "$FLYP_SECRETS/authentik/clients"
       up authentik
       wait_healthy flyp-authentik-server 600
-      wait_healthy flyp-authentik-worker 600;;
+      wait_healthy flyp-authentik-worker 600
+      # Mark the local administrator as the backup door (the only account the sign-in flow asks for a password).
+      docker exec -i flyp-authentik-worker ak shell >/dev/null 2>&1 <<'PY' || { echo "deploy.sh: could not mark the backup door" >&2; exit 1; }
+from authentik.core.models import User
+u = User.objects.get(username="akadmin")
+if u.attributes.get("flyp_backup_door") is not True:
+    u.attributes["flyp_backup_door"] = True
+    u.save()
+PY
+      echo "  backup door: akadmin";;
     monitoring)
       "$BIN/new-oidc-client" grafana Grafana "https://grafana.${FLYP_TEST_DOMAIN}/login/generic_oauth" \
         --group "${FLYP_MONITORING_GROUP:-Flyp admins}" --group "authentik Admins" --launch "https://grafana.${FLYP_TEST_DOMAIN}/"
