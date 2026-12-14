@@ -1,0 +1,46 @@
+# Flyp test system: Traefik, the one reverse proxy on ports 80 and 443. Settings: deployment/base/proxy/README.md.
+name: flyp-proxy
+services:
+  traefik:
+    image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
+    container_name: flyp-traefik
+    restart: unless-stopped
+    mem_limit: ${FLYP_TRAEFIK_MEMORY:-128m}
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --log.level=${FLYP_TRAEFIK_LOG_LEVEL:-INFO}
+      - --accesslog=${FLYP_TRAEFIK_ACCESS_LOG:-false}
+      - --ping=true
+      - --api.dashboard=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.asdefault=true
+      - --entrypoints.websecure.http.tls=true
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus=true
+      - --metrics.prometheus.entrypoint=metrics
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=flyp
+      - --providers.docker.constraints=${FLYP_TRAEFIK_CONSTRAINT:-}
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+    ports:
+      - "${FLYP_HTTP_PORT:-80}:80"
+      - "${FLYP_HTTPS_PORT:-443}:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./dynamic:/etc/traefik/dynamic:ro
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/base/tls:/etc/traefik/tls:ro
+    networks: [flyp]
+    healthcheck:
+      test: [CMD, traefik, healthcheck, --ping]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+networks:
+  flyp:
+    external: true

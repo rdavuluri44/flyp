@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Flyp test system: the local certificate authority and the wildcard certificate Traefik serves.
+#
+#   sudo make-ca            # create the authority once; (re)issue the wildcard when missing or near expiry
+#
+# The authority may only sign names under FLYP_TEST_DOMAIN (an X.509 name constraint), so a browser that trusts it
+# trusts nothing else. Its private key stays on the machine under FLYP_SECRETS/base/ca (root, mode 600); only the
+# public certificate is published, at FLYP_BASE_ROOT/ca/flyp-test-ca.crt. Settings: deployment/base/proxy/README.md.
+set -euo pipefail
+umask 077
+
+: "${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN is not set}"
+BASE=${FLYP_BASE_ROOT:-/opt/flyp/test/base}
+SECRETS=${FLYP_SECRETS:-/opt/flyp/secrets}
+CA_DAYS=${FLYP_CA_DAYS:-3650}            # authority lifetime, 365 to 7300 days
+CERT_DAYS=${FLYP_CERT_DAYS:-365}         # wildcard lifetime, 30 to 397 days (browsers refuse longer)
+RENEW_DAYS=${FLYP_CERT_RENEW_DAYS:-30}   # reissue when fewer days are left, 7 to 90
+
+range() { # name value low high
+  [[ "$2" =~ ^[0-9]+$ ]] && (( $2 >= $3 && $2 <= $4 )) || { echo "make-ca: $1=$2 is outside $3..$4" >&2; exit 2; }
+}
+range FLYP_CA_DAYS "$CA_DAYS" 365 7300
+range FLYP_CERT_DAYS "$CERT_DAYS" 30 397
+range FLYP_CERT_RENEW_DAYS "$RENEW_DAYS" 7 90
+[[ "$FLYP_TEST_DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || { echo "make-ca: bad FLYP_TEST_DOMAIN" >&2; exit 2; }
+
+CA_KEY_DIR=$SECRETS/base/ca
+TLS_DIR=$SECRETS/base/tls
+PUB_DIR=$BASE/ca
+install -d -m 700 "$SECRETS" "$SECRETS/base" "$CA_KEY_DIR" "$TLS_DIR"
+install -d -m 755 "$BASE" "$PUB_DIR"
+CA_KEY=$CA_KEY_DIR/flyp-test-ca.key
+CA_CRT=$PUB_DIR/flyp-test-ca.crt
+
+if [[ ! -s $CA_KEY || ! -s $CA_CRT ]]; then
+  openssl ecparam -name prime256v1 -genkey -noout -out "$CA_KEY"
+  chmod 600 "$CA_KEY"
+  openssl req -x509 -new -key "$CA_KEY" -sha256 -days "$CA_DAYS" -out "$CA_CRT.tmp" \
+    -subj "/O=Flyp test/CN=Flyp test CA ${FLYP_TEST_DOMAIN}" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "nameConstraints=critical,permitted;DNS:${FLYP_TEST_DOMAIN}"
+  chmod 644 "$CA_CRT.tmp" && mv "$CA_CRT.tmp" "$CA_CRT"
+  echo "make-ca: created the authority (public certificate $CA_CRT)"
+fi
+
+LEAF_KEY=$TLS_DIR/wildcard.key
+LEAF_CRT=$TLS_DIR/wildcard.crt
+renew=yes
+if [[ -s $LEAF_KEY && -s $LEAF_CRT ]] \
+   && openssl x509 -in "$LEAF_CRT" -noout -checkend $((RENEW_DAYS * 86400)) >/dev/null \
+   && openssl x509 -in "$LEAF_CRT" -noout -ext subjectAltName | grep -q "DNS:\*\.${FLYP_TEST_DOMAIN}\b" \
+   && openssl verify -CAfile "$CA_CRT" "$LEAF_CRT" >/dev/null 2>&1; then
+  renew=no
+fi
+if [[ $renew == yes ]]; then
+  openssl ecparam -name prime256v1 -genkey -noout -out "$LEAF_KEY.tmp"
+  openssl req -new -key "$LEAF_KEY.tmp" -subj "/O=Flyp test/CN=*.${FLYP_TEST_DOMAIN}" -out "$TLS_DIR/wildcard.csr"
+  cat > "$TLS_DIR/wildcard.ext" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:*.${FLYP_TEST_DOMAIN},DNS:${FLYP_TEST_DOMAIN}
+EOF
+  openssl x509 -req -in "$TLS_DIR/wildcard.csr" -CA "$CA_CRT" -CAkey "$CA_KEY" -CAcreateserial \
+    -CAserial "$CA_KEY_DIR/flyp-test-ca.srl" -days "$CERT_DAYS" -sha256 -extfile "$TLS_DIR/wildcard.ext" \
+    -out "$LEAF_CRT.tmp" 2>/dev/null
+  cat "$LEAF_CRT.tmp" "$CA_CRT" > "$LEAF_CRT.chain"
+  chmod 600 "$LEAF_KEY.tmp" "$LEAF_CRT.chain"
+  mv "$LEAF_KEY.tmp" "$LEAF_KEY" && mv "$LEAF_CRT.chain" "$LEAF_CRT"
+  rm -f "$LEAF_CRT.tmp" "$TLS_DIR/wildcard.csr" "$TLS_DIR/wildcard.ext"
+  echo "make-ca: issued *.${FLYP_TEST_DOMAIN}, valid ${CERT_DAYS} days"
+else
+  echo "make-ca: wildcard certificate still valid for more than ${RENEW_DAYS} days"
+fi

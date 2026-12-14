@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Flyp test system: deploy the base stacks from this checkout. Run as root on the test machine.
+#
+#   sudo deployment/base/deploy.sh [--env FILE] [proxy] [postgres] [authentik] [monitoring]
+#
+# With no stack named, all four are deployed in that order. Every step is idempotent: secrets are generated only
+# when missing and never printed. FILE defaults to FLYP_BASE_ROOT/flyp-test.env (see
+# deployment/test/flyp-test.env.example). Layout and order: deployment/README.md.
+set -euo pipefail
+umask 077
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENV_FILE=/opt/flyp/test/base/flyp-test.env
+stacks=()
+while (($#)); do
+  case "$1" in
+    --env) ENV_FILE=$2; shift 2;;
+    proxy|postgres|authentik|monitoring) stacks+=("$1"); shift;;
+    *) echo "unknown argument: $1" >&2; exit 2;;
+  esac
+done
+((${#stacks[@]})) || stacks=(proxy postgres authentik monitoring)
+[[ $(id -u) == 0 ]] || { echo "deploy.sh: run as root" >&2; exit 2; }
+[[ -r $ENV_FILE ]] || { echo "deploy.sh: $ENV_FILE missing (copy deployment/test/flyp-test.env.example)" >&2; exit 2; }
+set -a; . "$ENV_FILE"; set +a
+: "${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN is not set in $ENV_FILE}"
+export FLYP_BASE_ROOT=${FLYP_BASE_ROOT:-/opt/flyp/test/base}
+export FLYP_SECRETS=${FLYP_SECRETS:-/opt/flyp/secrets}
+export FLYP_ADMIN_EMAIL=${FLYP_ADMIN_EMAIL:-admin@${FLYP_TEST_DOMAIN}}
+BIN=$FLYP_BASE_ROOT/bin
+
+secret() { # file: a random hex secret, created once
+  [[ -s $1 ]] || { openssl rand -hex 32 | tr -d '\n' > "$1.tmp" && chmod 600 "$1.tmp" && mv "$1.tmp" "$1"; }
+}
+env_file() { # file KEY=secret-file ...: an env file built from secret files, mode 600
+  local out=$1; shift
+  { for pair in "$@"; do printf '%s=%s\n' "${pair%%=*}" "$(cat "${pair#*=}")"; done; } > "$out.tmp"
+  chmod 600 "$out.tmp" && mv "$out.tmp" "$out"
+}
+wait_healthy() { # container [seconds]
+  local c=$1 t=${2:-300} s
+  for ((i = 0; i < t; i += 5)); do
+    s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c" 2>/dev/null || true)
+    [[ $s == healthy ]] && { echo "  $c healthy"; return 0; }
+    sleep 5
+  done
+  echo "deploy.sh: $c not healthy after ${t}s (state: ${s:-missing})" >&2; return 1
+}
+up() { docker compose --project-directory "$HERE/$1" -f "$HERE/$1/compose.yml" up -d --remove-orphans; }
+
+install -d -m 755 /opt/flyp /opt/flyp/test "$FLYP_BASE_ROOT" "$BIN" "$FLYP_BASE_ROOT/data"
+install -d -m 700 "$FLYP_SECRETS" "$FLYP_SECRETS/base" "$FLYP_SECRETS/db" "$FLYP_SECRETS/authentik"
+install -m 755 "$HERE"/bin/* "$BIN/"
+docker network inspect flyp >/dev/null 2>&1 || docker network create flyp >/dev/null
+rev=$(cat "$HERE/../../REVISION" 2>/dev/null || git -C "$HERE" rev-parse HEAD 2>/dev/null || echo unknown)
+echo "$rev" > "$FLYP_BASE_ROOT/REVISION"
+
+for stack in "${stacks[@]}"; do
+  echo "== $stack"
+  case $stack in
+    proxy)
+      "$BIN/make-ca"
+      up proxy
+      wait_healthy flyp-traefik 120;;
+    postgres)
+      secret "$FLYP_SECRETS/db/postgres"
+      env_file "$FLYP_SECRETS/db/postgres.env" POSTGRES_PASSWORD="$FLYP_SECRETS/db/postgres"
+      up postgres
+      wait_healthy flyp-postgres 180;;
+    authentik)
+      "$BIN/new-database" authentik
+      secret "$FLYP_SECRETS/authentik/secret-key"
+      secret "$FLYP_SECRETS/authentik/admin-password"
+      env_file "$FLYP_SECRETS/authentik/authentik.env" \
+        AUTHENTIK_SECRET_KEY="$FLYP_SECRETS/authentik/secret-key" \
+        AUTHENTIK_POSTGRESQL__PASSWORD="$FLYP_SECRETS/db/authentik" \
+        AUTHENTIK_BOOTSTRAP_PASSWORD="$FLYP_SECRETS/authentik/admin-password"
+      install -d -m 700 -o 1000 -g 1000 "$FLYP_SECRETS/authentik/blueprints"
+      install -d -m 700 "$FLYP_SECRETS/authentik/clients"
+      up authentik
+      wait_healthy flyp-authentik-server 600
+      wait_healthy flyp-authentik-worker 600;;
+    monitoring)
+      "$BIN/new-oidc-client" grafana Grafana "https://grafana.${FLYP_TEST_DOMAIN}/login/generic_oauth" \
+        --group "${FLYP_MONITORING_GROUP:-Flyp admins}" --launch "https://grafana.${FLYP_TEST_DOMAIN}/"
+      secret "$FLYP_SECRETS/base/grafana-admin-password"
+      env_file "$FLYP_SECRETS/base/grafana.env" \
+        GF_SECURITY_ADMIN_PASSWORD="$FLYP_SECRETS/base/grafana-admin-password" \
+        GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET="$FLYP_SECRETS/authentik/clients/grafana"
+      install -d -m 755 "$FLYP_BASE_ROOT/data/textfile" "$FLYP_BASE_ROOT/data/state"
+      install -m 644 "$HERE/monitoring/systemd/"*.service "$HERE/monitoring/systemd/"*.timer /etc/systemd/system/
+      printf 'FLYP_BASE_ROOT=%s\nFLYP_ZFS_POOLS=%s\nFLYP_COPY_UNIT=%s\nFLYP_SMART_DEVICES=%s\n' \
+        "$FLYP_BASE_ROOT" "${FLYP_ZFS_POOLS-copies}" "${FLYP_COPY_UNIT:-flyp-ssd-copy.service}" \
+        "${FLYP_SMART_DEVICES:-}" > /etc/default/flyp-host-metrics
+      chmod 644 /etc/default/flyp-host-metrics
+      systemctl daemon-reload
+      systemctl enable --now flyp-host-metrics.timer flyp-smart-metrics.timer >/dev/null
+      systemctl start flyp-host-metrics.service flyp-smart-metrics.service
+      up monitoring
+      for c in flyp-prometheus flyp-grafana flyp-loki flyp-alloy flyp-node-exporter flyp-cadvisor; do
+        wait_healthy "$c" 300
+      done;;
+  esac
+done
+echo "deployed: ${stacks[*]} at $(cat "$FLYP_BASE_ROOT/REVISION" 2>/dev/null || echo 'unknown revision')"
