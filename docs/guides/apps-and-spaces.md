@@ -139,11 +139,27 @@ or a sender outside the home network and the spaces).
 | Paperless-ngx 3.6.0 with AI on: two PDFs consumed, `document_llmindex rebuild` (Hugging Face `all-MiniLM-L6-v2`, sqlite-vec), similarity query, `document_create_classifier` | Works: index built in about 50 s, similar documents returned (scores 0.82 and 0.75), classifier trained. No crash. A Word file was refused: Paperless needs Tika and Gotenberg for office files, not set up |
 | Recognize 13.2.1, native TensorFlow (`tensorflow.purejs` false): `recognize:classify` on Nextcloud's sample photos | Works: objects and landmarks tagged (Bird, Frog, Ape, Library, Food, Beach and others) in about 70 s for 9 images; no faces in the samples. It used the whole 2 GB limit of the background-jobs container while running |
 | ONLYOFFICE Docs 10.0.0 converters (`x2t`): docx to pdf, ods to xlsx and pdf, odp to pptx, odt to docx | All five work |
+| ONLYOFFICE through Nextcloud (`occ onlyoffice:documentserver --check`, both spaces) | "successfully connected": a signed conversion request from Nextcloud to the editor and back |
 
 ## Memory
 
-Measured with `docker stats --no-stream` (`flyp_apps.py measure`), idle after set-up, 14 December 2026: see the pull
-request for the figures at the tested commit. Docker's figure includes the page cache.
+Measured with `docker stats --no-stream` (`flyp_apps.py measure`) on the FX machine, 14 December 2026, idle after
+set-up with a few test files. Docker's figure includes some page cache.
+
+| Part | MB |
+|:--|--:|
+| A space (idle): Paperless 579, Nextcloud 124 to 131, Stalwart 96 to 108, Vikunja 33, WhatsApp bridge 8, Nextcloud background jobs 2 to 7, Redis 4 to 5 | 852 to 865 |
+| Shared apps: ONLYOFFICE 363, mail front 130, Synapse 114, MAS 34 | 641 |
+| The rest of the test system (base, web client, Coolify), for comparison | about 1 950 |
+
+**Peaks:** Recognize used the whole 2 GB limit of a space's background-jobs container while it classified; Paperless
+grows while it reads a document and loads the embedding model; ONLYOFFICE grows with every open document (the vendor
+asks for 4 GB).
+
+**How many spaces fit in 16 GB:** 16 GB less the rest of the system (about 2 GB) and the shared apps (0.6 GB) leaves
+about 13.4 GB: **about 15 spaces idle**, or **about 10** keeping 4 GB free for one night-time Recognize run, Paperless
+reading documents and a few documents open in ONLYOFFICE. Recognize runs inside each space's window
+(`FLYP_SPACE_MAINTENANCE_HOUR`); with many spaces the windows should be staggered.
 
 ## SOPs and related guides
 
