@@ -1,0 +1,208 @@
+# One locked space (P3): the apps that run inside each user's space and each family space, one copy per space.
+# `deployment/spaces/new-space <name>` copies this file to ${FLYP_APPS_ROOT}/spaces/<name>/compose.yaml, writes the
+# .env next to it (settings with defaults and ranges: deployment/apps/flyp_apps.py, SETTINGS) and starts it as the
+# compose project flyp-space-<name>. Secrets come from env files under ${FLYP_SECRETS}/apps/spaces/<name>/.
+# For now a space is a plain folder and a set of containers; the per-space encryption is built later.
+name: flyp-space-${FLYP_SPACE:?}
+
+x-space: &space
+  restart: unless-stopped
+  networks:
+    flyp: {}
+
+services:
+  # Mail, contacts and calendar, over JMAP only (no IMAP or POP). Mail arrives from the mail front and leaves through it.
+  stalwart:
+    <<: *space
+    image: stalwartlabs/stalwart:v1.3.0@sha256:cacbe5805cbf152002b1824421062b068e3940f5a55f329545f6caf078190f65
+    container_name: flyp-space-${FLYP_SPACE}-stalwart
+    init: true
+    env_file:
+      - ${FLYP_SECRETS:?}/apps/spaces/${FLYP_SPACE}/stalwart.env
+    volumes:
+      - ${FLYP_SPACE_ROOT:?}/stalwart/etc:/etc/stalwart
+      - ${FLYP_SPACE_ROOT:?}/stalwart/data:/var/lib/stalwart
+    mem_limit: ${FLYP_MEM_SPACE_STALWART:?}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-${FLYP_SPACE}-mail.rule: Host(`mail-${FLYP_SPACE}.${FLYP_TEST_DOMAIN:?}`)
+      traefik.http.routers.flyp-${FLYP_SPACE}-mail.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT:?}
+      traefik.http.routers.flyp-${FLYP_SPACE}-mail.tls: "true"
+      traefik.http.services.flyp-${FLYP_SPACE}-mail.loadbalancer.server.port: "8080"
+
+  # Cache and locks for Nextcloud (database 0) and the task queue for Paperless (database 1).
+  redis:
+    <<: *space
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    container_name: flyp-space-${FLYP_SPACE}-redis
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save 60 1 --maxmemory ${FLYP_SPACE_REDIS_MAXMEMORY:?} --maxmemory-policy noeviction"]
+    env_file:
+      - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/redis.env
+    volumes:
+      - ${FLYP_SPACE_ROOT}/redis:/data
+    mem_limit: ${FLYP_MEM_SPACE_REDIS:?}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  # Files, notes and photos: Nextcloud with Notes, Memories, Recognize, user_oidc and the ONLYOFFICE connector
+  # (pinned in flyp_apps.py, NEXTCLOUD_APPS, each checked against the publisher's checksum).
+  nextcloud:
+    <<: *space
+    image: nextcloud:35.0.4-apache@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
+    container_name: flyp-space-${FLYP_SPACE}-nextcloud
+    env_file:
+      - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/nextcloud.env
+    environment:
+      POSTGRES_HOST: ${FLYP_POSTGRES_HOST:?}
+      POSTGRES_DB: sp_${FLYP_SPACE}_nextcloud
+      POSTGRES_USER: sp_${FLYP_SPACE}_nextcloud
+      REDIS_HOST: flyp-space-${FLYP_SPACE}-redis
+      NEXTCLOUD_ADMIN_USER: flyp-admin
+      NEXTCLOUD_TRUSTED_DOMAINS: files-${FLYP_SPACE}.${FLYP_TEST_DOMAIN} flyp-space-${FLYP_SPACE}-nextcloud
+      OVERWRITEPROTOCOL: https
+      OVERWRITECLIURL: https://files-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}
+      TRUSTED_PROXIES: ${FLYP_NETWORK_SUBNET:?}
+      PHP_MEMORY_LIMIT: ${FLYP_SPACE_PHP_MEMORY_LIMIT:?}
+      PHP_UPLOAD_LIMIT: ${FLYP_SPACE_UPLOAD_LIMIT:?}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${FLYP_SPACE_ROOT}/nextcloud/html:/var/www/html
+      - ${FLYP_SPACE_ROOT}/nextcloud/data:/var/www/html/data
+    mem_limit: ${FLYP_MEM_SPACE_NEXTCLOUD:?}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null -H 'Host: flyp-space-${FLYP_SPACE}-nextcloud' http://127.0.0.1/status.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-${FLYP_SPACE}-files.rule: Host(`files-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)
+      traefik.http.routers.flyp-${FLYP_SPACE}-files.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT}
+      traefik.http.routers.flyp-${FLYP_SPACE}-files.tls: "true"
+      traefik.http.services.flyp-${FLYP_SPACE}-files.loadbalancer.server.port: "80"
+
+  # Nextcloud's background jobs every 5 minutes: Memories' indexing and Recognize's photo recognition, which the
+  # space's maintenance window (flyp_apps.py, FLYP_SPACE_MAINTENANCE_HOUR) keeps to the night.
+  nextcloud-cron:
+    <<: *space
+    image: nextcloud:35.0.4-apache@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
+    container_name: flyp-space-${FLYP_SPACE}-nextcloud-cron
+    entrypoint: /cron.sh
+    env_file:
+      - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/nextcloud.env
+    depends_on:
+      nextcloud:
+        condition: service_healthy
+    volumes:
+      - ${FLYP_SPACE_ROOT}/nextcloud/html:/var/www/html
+      - ${FLYP_SPACE_ROOT}/nextcloud/data:/var/www/html/data
+    mem_limit: ${FLYP_MEM_SPACE_NEXTCLOUD_CRON:?}
+
+  # Documents: Paperless-ngx.
+  paperless:
+    <<: *space
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.0@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0
+    container_name: flyp-space-${FLYP_SPACE}-paperless
+    env_file:
+      - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/paperless.env
+    environment:
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: ${FLYP_POSTGRES_HOST}
+      PAPERLESS_DBNAME: sp_${FLYP_SPACE}_paperless
+      PAPERLESS_DBUSER: sp_${FLYP_SPACE}_paperless
+      PAPERLESS_URL: https://docs-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}
+      PAPERLESS_OCR_LANGUAGE: ${FLYP_SPACE_OCR_LANGUAGE:?}
+      PAPERLESS_TIME_ZONE: ${FLYP_TIME_ZONE:?}
+      PAPERLESS_AI_ENABLED: ${FLYP_SPACE_PAPERLESS_AI:?}
+      PAPERLESS_AI_LLM_EMBEDDING_BACKEND: huggingface
+      PAPERLESS_LLM_INDEX_TASK_CRON: ${FLYP_SPACE_PAPERLESS_AI_CRON:?}
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_DISABLE_REGULAR_LOGIN: "false"
+      PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
+      PAPERLESS_TRUSTED_PROXIES: ${FLYP_NETWORK_SUBNET}
+      USERMAP_UID: "1000"
+      USERMAP_GID: "1000"
+      # The test system's certificate authority, so sign-in can reach authentik over HTTPS.
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${FLYP_SPACE_ROOT}/paperless/data:/usr/src/paperless/data
+      - ${FLYP_SPACE_ROOT}/paperless/media:/usr/src/paperless/media
+      - ${FLYP_SPACE_ROOT}/paperless/consume:/usr/src/paperless/consume
+      - ${FLYP_SPACE_ROOT}/paperless/export:/usr/src/paperless/export
+      - ${FLYP_APPS_ROOT}/ca/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    mem_limit: ${FLYP_MEM_SPACE_PAPERLESS:?}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-${FLYP_SPACE}-docs.rule: Host(`docs-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)
+      traefik.http.routers.flyp-${FLYP_SPACE}-docs.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT}
+      traefik.http.routers.flyp-${FLYP_SPACE}-docs.tls: "true"
+      traefik.http.services.flyp-${FLYP_SPACE}-docs.loadbalancer.server.port: "8000"
+
+  # Tasks and projects: Vikunja. Its configuration file holds the sign-in client's secret, so it is written into
+  # the space's secrets folder.
+  vikunja:
+    <<: *space
+    image: vikunja/vikunja:2.8.0@sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3
+    container_name: flyp-space-${FLYP_SPACE}-vikunja
+    env_file:
+      - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/vikunja.env
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: https://tasks-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}/
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: "false"
+      VIKUNJA_SERVICE_TIMEZONE: ${FLYP_TIME_ZONE}
+      VIKUNJA_DATABASE_TYPE: postgres
+      VIKUNJA_DATABASE_HOST: ${FLYP_POSTGRES_HOST}
+      VIKUNJA_DATABASE_DATABASE: sp_${FLYP_SPACE}_vikunja
+      VIKUNJA_DATABASE_USER: sp_${FLYP_SPACE}_vikunja
+      VIKUNJA_MAILER_ENABLED: "false"
+    volumes:
+      - ${FLYP_SPACE_ROOT}/vikunja/files:/app/vikunja/files
+      - ${FLYP_SECRETS}/apps/spaces/${FLYP_SPACE}/vikunja-config.yml:/etc/vikunja/config.yml:ro
+      - ${FLYP_APPS_ROOT}/ca/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    mem_limit: ${FLYP_MEM_SPACE_VIKUNJA:?}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-${FLYP_SPACE}-tasks.rule: Host(`tasks-${FLYP_SPACE}.${FLYP_TEST_DOMAIN}`)
+      traefik.http.routers.flyp-${FLYP_SPACE}-tasks.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT}
+      traefik.http.routers.flyp-${FLYP_SPACE}-tasks.tls: "true"
+      traefik.http.services.flyp-${FLYP_SPACE}-tasks.loadbalancer.server.port: "3456"
+
+  # The space's WhatsApp and Telegram links: Matrix bridges registered with the shared Synapse. Linking an account
+  # needs the person's phone, in the Flyp app; nothing is linked by the set-up.
+  whatsapp:
+    <<: *space
+    image: dock.mau.dev/mautrix/whatsapp:v0.2611.0@sha256:0f44d561ea591072182ea99bebd463fa8acd0af8400eb3f9c88a90a8cc569805
+    container_name: flyp-space-${FLYP_SPACE}-whatsapp
+    volumes:
+      - ${FLYP_SPACE_ROOT}/bridges/whatsapp:/data
+    mem_limit: ${FLYP_MEM_SPACE_BRIDGE:?}
+
+  telegram:
+    <<: *space
+    image: dock.mau.dev/mautrix/telegram:v0.2611.0@sha256:fe78dbce96dca82f077371f429776ab1fee3b65ddc83924a257279b142160945
+    container_name: flyp-space-${FLYP_SPACE}-telegram
+    volumes:
+      - ${FLYP_SPACE_ROOT}/bridges/telegram:/data
+    mem_limit: ${FLYP_MEM_SPACE_BRIDGE:?}
+
+networks:
+  flyp:
+    external: true
