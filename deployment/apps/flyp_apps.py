@@ -904,10 +904,13 @@ def space_bridges(values, space, owners):
         config = bridge_config(values, kind, space, owners, tokens, database(values, bridge_names(kind, space)['database']))
         if kind == 'telegram' and telegram_keys(values):
             config['network'] = telegram_keys(values)
-        path = root / kind / 'config.yaml'
-        if not path.exists():
-            write_private(path, json.dumps(config, indent=1) + '\n', BRIDGE_UID)
+        # Written at every run (the bridge rewrites it in its own layout on start). The registration file next to
+        # it stops the image's start script from generating a registration, which would replace the tokens.
+        write_private(root / kind / 'config.yaml', json.dumps(config, indent=1) + '\n', BRIDGE_UID)
+        write_private(root / kind / 'registration.yaml',
+                      json.dumps(bridge_registration(values, kind, space, tokens), indent=1) + '\n', BRIDGE_UID)
         os.chmod(root / kind, 0o700)
+        os.chown(root / kind, BRIDGE_UID, BRIDGE_UID)
 
 
 def occ(space, *args, check=True, capture=False):
