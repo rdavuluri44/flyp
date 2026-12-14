@@ -3,6 +3,19 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
+## 2026-12-14
+
+### Python 3.14.11 for the repository tools (P4)
+
+- **Owner (14 December 2026):** "dont wait on me, push this as fast as you can", during P3; P4 covers keeping the
+  tools' Python current and the daily watch clean.
+- **What:** the checks and the daily watch run on CPython 3.14.11 instead of 3.14.10; the watch records 3.15.3 as
+  reviewed (not taken up: 3.15 is a new feature line, the tools need nothing from it).
+- **Why:** 3.14.11 (8 December 2026) is a patch release on the line we run and includes security fixes; the watch
+  had failed daily since 9 December on the unreviewed 3.15.3.
+- **Advisories checked (14 December 2026):** OSV shows nothing open for 3.14.11; CVE-2026-124249 as before.
+- **Where (SOP, guide):** `docs/guides/operations-open-source.md`, `docs/sop/upstream-watch.md`.
+
 ## 2026-12-05
 
 ### Open-source tracking, manual steps and tool choices (P4)

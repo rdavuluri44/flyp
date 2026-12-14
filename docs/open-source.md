@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | [actions/checkout](https://github.com/actions/checkout) | MIT | pull request checks, upstream watch | daily watch: `actions-checkout` | No advisories shown on 5 December 2026 |
 | [actions/setup-python](https://github.com/actions/setup-python) | MIT | pull request checks, upstream watch | daily watch: `actions-setup-python` | No advisories shown on 5 December 2026 |
-| [CPython](https://github.com/python/cpython) | PSF-2.0 | repository tools | daily watch: `cpython` | 3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026: not affected, our tools keep no cookies. 3.15 not taken up yet |
+| [CPython](https://github.com/python/cpython) | PSF-2.0 | repository tools | daily watch: `cpython` | 3.14.11 (released 8 December 2026, a patch release with security fixes; taken up 14 December 2026, OSV shows nothing open for it). CVE-2026-124249 (http.cookiejar), checked 5 December 2026: not affected, our tools keep no cookies. 3.15 not taken up yet (3.15.3 reviewed 14 December 2026) |
 
 ## Code borrowed into this repository
 
