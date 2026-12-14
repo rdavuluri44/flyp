@@ -109,7 +109,7 @@ groups:
         for: 2m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.instance }} does not answer ({{ $labels.job }} probe)"
+          summary: "{{ $labels.probe }} ({{ $labels.instance }}) does not answer"
       - alert: UptimeChecksMissing
         expr: absent(probe_success{job="uptime"})
         for: 5m

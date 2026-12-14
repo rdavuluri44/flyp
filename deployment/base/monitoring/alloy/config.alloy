@@ -78,8 +78,22 @@ prometheus.exporter.blackbox "uptime" {
   }
 }
 
+// Each probe keeps its own series: instance = the probed address, probe = the target's name.
+discovery.relabel "uptime" {
+  targets = prometheus.exporter.blackbox.uptime.targets
+  rule {
+    source_labels = ["__param_target"]
+    target_label  = "instance"
+  }
+  rule {
+    source_labels = ["job"]
+    regex         = "(?:.*/)?([^/]+)"
+    target_label  = "probe"
+  }
+}
+
 prometheus.scrape "uptime" {
-  targets         = prometheus.exporter.blackbox.uptime.targets
+  targets         = discovery.relabel.uptime.output
   scrape_interval = "30s"
   job_name        = "uptime"
   forward_to      = [prometheus.remote_write.local.receiver]
