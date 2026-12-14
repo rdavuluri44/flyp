@@ -43,6 +43,157 @@
       "used_in": ["P4"],
       "status": "evaluating",
       "note": "Recorded as the alternative for code hosting and checks; not examined"
+    },
+    {
+      "name": "Stalwart",
+      "repo": "https://github.com/stalwartlabs/stalwart",
+      "licence": "AGPL-3.0-only OR LicenseRef-SEL (core); enterprise parts LicenseRef-SEL",
+      "used_in": ["mail front", "locked spaces: mail, contacts, calendar", "P3"],
+      "status": "adopted",
+      "not_watched": "no single licence file (REUSE folder LICENSES/), which the daily watch cannot compare yet; releases and advisories followed by hand at each version change (P3)",
+      "note": "Image pinned by digest. Branding, undelete, multi-tenancy, SCIM and AI are Enterprise-only (SEL), not used. One Stalwart per space, so multi-tenancy is not needed. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Synapse",
+      "repo": "https://github.com/element-hq/synapse",
+      "licence": "AGPL-3.0",
+      "used_in": ["chat", "P3"],
+      "status": "adopted",
+      "watch": ["synapse"],
+      "note": "Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Matrix Authentication Service",
+      "repo": "https://github.com/element-hq/matrix-authentication-service",
+      "licence": "AGPL-3.0",
+      "used_in": ["chat sign-in", "P3"],
+      "status": "adopted",
+      "watch": ["matrix-authentication-service"],
+      "note": "GHSA-6wfp-jq3r-j9xh (high) fixed in 1.4.1; passwords are off in our configuration anyway. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "mautrix-whatsapp",
+      "repo": "https://github.com/mautrix/whatsapp",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: WhatsApp link", "P3"],
+      "status": "adopted",
+      "watch": ["mautrix-whatsapp"],
+      "note": "Image from dock.mau.dev, pinned by digest. One lead developer. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "mautrix-telegram",
+      "repo": "https://github.com/mautrix/telegram",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: Telegram link", "P3"],
+      "status": "adopted",
+      "watch": ["mautrix-telegram"],
+      "note": "Needs Telegram API keys from my.telegram.org before it starts; the set-up leaves it off without them. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Nextcloud",
+      "repo": "https://github.com/nextcloud/server",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: files, notes, photos", "P3"],
+      "status": "adopted",
+      "watch": ["nextcloud-server"],
+      "note": "Docker official image (Debian, Apache), pinned by digest. Advisories are published in nextcloud/security-advisories; none open at 35.0.4 on 14 December 2026. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Nextcloud Notes",
+      "repo": "https://github.com/nextcloud/notes",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: notes", "P3"],
+      "status": "adopted",
+      "watch": ["nextcloud-notes"],
+      "note": "Release file checked against its SHA-256. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Memories",
+      "repo": "https://github.com/pulsejet/memories",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: photos", "P3"],
+      "status": "adopted",
+      "watch": ["nextcloud-memories"],
+      "note": "Release file checked against its SHA-256. One main maintainer. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Recognize",
+      "repo": "https://github.com/nextcloud/recognize",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: photo recognition", "P3"],
+      "status": "adopted",
+      "watch": ["nextcloud-recognize"],
+      "note": "Release file checked against its SHA-256; models from its source archive. Native TensorFlow tried on the FX-8320 (AVX, no AVX2): works. One main developer. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "user_oidc",
+      "repo": "https://github.com/nextcloud/user_oidc",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: Nextcloud sign-in", "P3"],
+      "status": "adopted",
+      "watch": ["nextcloud-user-oidc"],
+      "note": "Release file (nextcloud-releases/user_oidc) checked against its SHA-256. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "ONLYOFFICE connector for Nextcloud",
+      "repo": "https://github.com/ONLYOFFICE/onlyoffice-nextcloud",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: office editing", "P3"],
+      "status": "adopted",
+      "watch": ["onlyoffice-nextcloud"],
+      "note": "Release file checked against its SHA-256. Last release 25 September 2026: leaves the three-month window on 25 December 2026 without a new one. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "ONLYOFFICE Docs",
+      "repo": "https://github.com/ONLYOFFICE/DocumentServer",
+      "licence": "AGPL-3.0",
+      "used_in": ["office editing (shared)", "P3"],
+      "status": "adopted",
+      "watch": ["onlyoffice-docs"],
+      "note": "Image pinned by digest. No GHSA feed: NVD and the vendor are read by hand; the Rapid7 findings of November 2026 are fixed in 10.0.0. Converters tried on the FX-8320: work. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Paperless-ngx",
+      "repo": "https://github.com/paperless-ngx/paperless-ngx",
+      "licence": "GPL-3.0",
+      "used_in": ["locked spaces: documents", "P3"],
+      "status": "adopted",
+      "watch": ["paperless-ngx"],
+      "note": "Image pinned by digest. AI features (local embeddings, sqlite-vec) tried on the FX-8320 without AVX2: work. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Vikunja",
+      "repo": "https://github.com/go-vikunja/vikunja",
+      "licence": "AGPL-3.0",
+      "used_in": ["locked spaces: tasks and projects", "P3"],
+      "status": "adopted",
+      "watch": ["vikunja"],
+      "note": "Image pinned by digest. 131 advisories in 12 months; patch promptly. Since 2.x some features need a paid licence key (admin panel, time tracking, audit logs, user invites): reported to the owner, see the guide. Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Redis",
+      "repo": "https://github.com/redis/redis",
+      "licence": "AGPL-3.0 (chosen from RSALv2, SSPLv1 or AGPLv3 for Redis 8)",
+      "used_in": ["locked spaces: cache and task queue", "P3"],
+      "status": "adopted",
+      "watch": ["redis"],
+      "note": "Image redis:8.12.2-alpine pinned by digest. Redis 8 is offered under three licences; we use it under AGPLv3. Alternative: Valkey (BSD-3-Clause). Checked 14 December 2026 (tool check, private record): no advisory open at the pinned version; the listed advisories are fixed in earlier versions."
+    },
+    {
+      "name": "Valkey",
+      "repo": "https://github.com/valkey-io/valkey",
+      "licence": "BSD-3-Clause",
+      "used_in": ["P3"],
+      "status": "evaluating",
+      "note": "The alternative to Redis for the spaces cache and queue; not tried."
+    },
+    {
+      "name": "Nextcloud Deck",
+      "repo": "https://github.com/nextcloud/deck",
+      "licence": "AGPL-3.0",
+      "used_in": ["P3"],
+      "status": "evaluating",
+      "note": "The alternative to Vikunja on record (design guide); not tried."
     }
   ]
 }

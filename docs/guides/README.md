@@ -23,3 +23,4 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Work list and records](operations-work-list-and-records.md) | P items, decisions, the public and private records |
 | [Release and promotion](operations-release-and-promotion.md) | Branch, checks, review, merge |
 | [Open source and upstream watch](operations-open-source.md) | Credits, tracking, releases, advisories, licences |
+| [Apps and locked spaces](apps-and-spaces.md) | The space template, the mail front, chat, office editing, sign-in for the apps |
