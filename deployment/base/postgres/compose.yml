@@ -5,6 +5,8 @@ services:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     container_name: flyp-postgres
     restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
     mem_limit: ${FLYP_POSTGRES_MEMORY:-1g}
     shm_size: 128m
     env_file:

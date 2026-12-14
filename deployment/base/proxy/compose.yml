@@ -5,6 +5,8 @@ services:
     image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
     container_name: flyp-traefik
     restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
     mem_limit: ${FLYP_TRAEFIK_MEMORY:-128m}
     command:
       - --global.checknewversion=false

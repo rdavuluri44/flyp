@@ -4,6 +4,8 @@ name: flyp-authentik
 x-authentik: &authentik
   image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
   restart: unless-stopped
+  labels: &labels
+    flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
   env_file:
     - ${FLYP_SECRETS:-/opt/flyp/secrets}/authentik/authentik.env
   environment:
@@ -35,6 +37,7 @@ services:
       retries: 3
       start_period: 120s
     labels:
+      <<: *labels
       traefik.enable: "true"
       traefik.http.routers.flyp-auth.rule: Host(`auth.${FLYP_TEST_DOMAIN}`)
       traefik.http.services.flyp-auth.loadbalancer.server.port: "9000"

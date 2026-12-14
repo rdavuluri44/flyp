@@ -46,7 +46,9 @@ wait_healthy() { # container [seconds]
   done
   echo "deploy.sh: $c not healthy after ${t}s (state: ${s:-missing})" >&2; return 1
 }
-up() { docker compose --project-directory "$HERE/$1" -f "$HERE/$1/compose.yml" up -d --remove-orphans; }
+up() { # stack: start it; a changed file (other than a README) in the stack's folder changes FLYP_CONFIG_HASH and recreates its containers
+  FLYP_CONFIG_HASH=$(cd "$HERE/$1" && find . -type f ! -name '*.md' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16) \
+  docker compose --project-directory "$HERE/$1" -f "$HERE/$1/compose.yml" up -d --remove-orphans; }
 
 install -d -m 755 /opt/flyp /opt/flyp/test "$FLYP_BASE_ROOT" "$BIN" "$FLYP_BASE_ROOT/data"
 install -d -m 700 "$FLYP_SECRETS" "$FLYP_SECRETS/base" "$FLYP_SECRETS/db" "$FLYP_SECRETS/authentik"
