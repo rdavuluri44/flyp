@@ -96,7 +96,7 @@ def main():
     shell(f'''
 from authentik.core.models import User, Group
 u, _ = User.objects.get_or_create(username="{FAMILY_USER}", defaults={{"name": "P3 check"}})
-u.set_unusable_password(); u.save()
+assert not u.has_usable_password()  # a new user has no password (authentik keeps passwords as devices)
 u.groups.add(Group.objects.get(name="Flyp family"))
 ''')
     try:
