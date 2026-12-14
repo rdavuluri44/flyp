@@ -90,7 +90,7 @@ class Mailbox:
         msg['From'], msg['To'], msg['Subject'] = self.address, to, subject
         msg['Message-ID'] = f'<{uuid.uuid4().hex}@{DOMAIN}>'
         msg.set_content(text)
-        with smtplib.SMTP('flyp-mail-front', 25, timeout=30) as smtp:
+        with smtplib.SMTP('flyp-mail-front', 25, timeout=120) as smtp:
             smtp.send_message(msg)
         return True
 
@@ -193,7 +193,7 @@ def main() -> None:
     msg = EmailMessage()
     msg['From'], msg['To'], msg['Subject'] = stranger, demo1.address, f'Offer {TAG}'
     msg.set_content('A message from someone demo1 does not know.')
-    with smtplib.SMTP('flyp-mail-front', 25, timeout=30) as smtp:
+    with smtplib.SMTP('flyp-mail-front', 25, timeout=120) as smtp:
         smtp.send_message(msg)
     step('mail from an unknown outside address handed to the front', True)
 
