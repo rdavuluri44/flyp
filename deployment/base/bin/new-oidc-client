@@ -3,6 +3,7 @@
 #
 #   sudo new-oidc-client <slug> <name> <redirect-uri> [--redirect <uri>]... [--group <authentik group>]... [--launch <url>]
 #                        [--public]
+#   sudo new-oidc-client --remove <slug>
 #
 # <slug>: lower-case letters, digits and "-", at most 40 characters; it is also the client id.
 # Writes a blueprint (provider and application) into FLYP_SECRETS/authentik/blueprints/client-<slug>.yaml, which
@@ -10,12 +11,32 @@
 # once into FLYP_SECRETS/authentik/clients/<slug> (root, mode 600; the secret only, no newline) and is never printed.
 # --group: only members of the named groups may use the app (default: every signed-in user).
 # --public: a public client (PKCE, no secret), for apps that run in a browser or on a phone.
-# Running it again keeps the secret and updates the redirect addresses, group and launch address.
+# Running it again keeps the secret and updates the redirect addresses, groups and launch address. A redirect that
+# is dropped from the command stays until --remove. --remove deletes the application, provider, blueprint and secret.
 # Issuer: https://auth.<FLYP_TEST_DOMAIN>/application/o/<slug>/ (discovery under .well-known/openid-configuration).
 set -euo pipefail
 umask 077
 
 usage() { sed -n '4,6p' "$0" >&2; exit 2; }
+SECRETS=${FLYP_SECRETS:-/opt/flyp/secrets}
+WORKER=${FLYP_AUTHENTIK_WORKER:-flyp-authentik-worker}
+BP_DIR=$SECRETS/authentik/blueprints
+CLIENT_DIR=$SECRETS/authentik/clients
+if [[ ${1:-} == --remove ]]; then
+  slug=${2:-}
+  [[ "$slug" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || usage
+  docker exec -i "$WORKER" ak shell >/dev/null 2>&1 <<EOF
+from authentik.core.models import Application
+from authentik.providers.oauth2.models import OAuth2Provider
+from authentik.blueprints.models import BlueprintInstance
+Application.objects.filter(slug="$slug").delete()
+OAuth2Provider.objects.filter(name="$slug").delete()
+BlueprintInstance.objects.filter(path="flyp-clients/client-$slug.yaml").delete()
+EOF
+  rm -f "$BP_DIR/client-$slug.yaml" "$CLIENT_DIR/$slug"
+  echo "new-oidc-client: $slug removed"
+  exit 0
+fi
 (($# >= 3)) || usage
 slug=$1 name=$2; redirects=("$3"); shift 3
 groups=() launch='' client_type=confidential
@@ -34,10 +55,6 @@ for v in "$name" "$launch" "${redirects[@]}" "${groups[@]}"; do
 done
 for r in "${redirects[@]}"; do [[ "$r" =~ ^https?:// ]] || { echo "new-oidc-client: redirect must be a URL" >&2; exit 2; }; done
 
-SECRETS=${FLYP_SECRETS:-/opt/flyp/secrets}
-WORKER=${FLYP_AUTHENTIK_WORKER:-flyp-authentik-worker}
-BP_DIR=$SECRETS/authentik/blueprints
-CLIENT_DIR=$SECRETS/authentik/clients
 install -d -m 700 "$SECRETS/authentik" "$CLIENT_DIR"
 install -d -m 700 -o 1000 -g 1000 "$BP_DIR"
 
