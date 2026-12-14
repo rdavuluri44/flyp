@@ -29,6 +29,17 @@ export FLYP_SECRETS=${FLYP_SECRETS:-/opt/flyp/secrets}
 export FLYP_ADMIN_EMAIL=${FLYP_ADMIN_EMAIL:-admin@${FLYP_TEST_DOMAIN}}
 BIN=$FLYP_BASE_ROOT/bin
 
+range() { # name default low high [unit]: a whole-number setting (with an optional unit suffix) within its range
+  local v=${!1:-$2} n; n=${v%"${5:-}"}
+  [[ $n =~ ^[0-9]+$ && $v == "$n${5:-}" ]] && ((n >= $3 && n <= $4)) \
+    || { echo "deploy.sh: $1=$v is outside $3..$4${5:-} (see the module README)" >&2; exit 2; }
+}
+range FLYP_SESSION_HOURS 12 1 720
+range FLYP_POSTGRES_MAX_CONNECTIONS 200 50 500
+range FLYP_METRICS_RETENTION 15d 7 90 d
+range FLYP_METRICS_RETENTION_SIZE 4GB 1 20 GB
+range FLYP_LOG_RETENTION 336h 168 2160 h
+
 secret() { # file: a random hex secret, created once
   [[ -s $1 ]] || { openssl rand -hex 32 | tr -d '\n' > "$1.tmp" && chmod 600 "$1.tmp" && mv "$1.tmp" "$1"; }
 }
