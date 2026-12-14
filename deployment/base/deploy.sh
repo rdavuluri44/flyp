@@ -41,7 +41,7 @@ wait_healthy() { # container [seconds]
   local c=$1 t=${2:-300} s
   for ((i = 0; i < t; i += 5)); do
     s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c" 2>/dev/null || true)
-    [[ $s == healthy ]] && { echo "  $c healthy"; return 0; }
+    [[ $s == healthy || $s == running ]] && { echo "  $c $s"; return 0; }
     sleep 5
   done
   echo "deploy.sh: $c not healthy after ${t}s (state: ${s:-missing})" >&2; return 1

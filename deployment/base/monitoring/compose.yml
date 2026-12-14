@@ -29,17 +29,12 @@ services:
     container_name: flyp-loki
     restart: unless-stopped
     mem_limit: ${FLYP_LOKI_MEMORY:-512m}
-    command: [-config.file=/etc/loki/config.yml, "-validation.retention-period=${FLYP_LOG_RETENTION:-336h}"]
+    command: [-config.file=/etc/loki/config.yml, "-store.retention=${FLYP_LOG_RETENTION:-336h}"]
     volumes:
       - ./loki.yml:/etc/loki/config.yml:ro
       - loki-data:/loki
+    # The image has no shell or HTTP client for a health check; Prometheus reads its /metrics (ScrapeTargetDown).
     networks: [flyp]
-    healthcheck:
-      test: [CMD, /usr/bin/loki, -health]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
   alloy:
     image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     container_name: flyp-alloy
