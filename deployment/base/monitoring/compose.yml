@@ -15,6 +15,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=${FLYP_METRICS_RETENTION:-15d}
       - --storage.tsdb.retention.size=${FLYP_METRICS_RETENTION_SIZE:-4GB}
+      - --web.enable-remote-write-receiver
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
@@ -46,9 +47,12 @@ services:
       flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
     mem_limit: ${FLYP_ALLOY_MEMORY:-256m}
     user: "0:0"
+    environment:
+      FLYP_TEST_DOMAIN: ${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}
     command: [run, --storage.path=/var/lib/alloy, --server.http.listen-addr=0.0.0.0:12345, /etc/alloy/config.alloy]
     volumes:
       - ./alloy:/etc/alloy:ro
+      - ${FLYP_BASE_ROOT:-/opt/flyp/test/base}/ca/flyp-test-ca.crt:/etc/flyp/flyp-test-ca.crt:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/log/journal:/var/log/journal:ro
       - /run/log/journal:/run/log/journal:ro

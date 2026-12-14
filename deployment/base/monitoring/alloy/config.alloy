@@ -49,3 +49,44 @@ loki.write "local" {
     url = "http://flyp-loki:3100/loki/api/v1/push"
   }
 }
+
+// Uptime and certificate checks (blackbox probes), pushed to Prometheus. Inside targets are reached on the flyp
+// network; public addresses go through Traefik with the test certificate authority, so the proxy and the certificate
+// are checked too. Add a target here when a service gets a name; alert rules: prometheus/rules.yml (flyp-uptime).
+prometheus.exporter.blackbox "uptime" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s, http: { preferred_ip_protocol: ip4, tls_config: { ca_file: /etc/flyp/flyp-test-ca.crt } } } } }"
+
+  target {
+    name    = "authentik"
+    address = "https://auth." + sys.env("FLYP_TEST_DOMAIN") + "/-/health/live/"
+    module  = "http_2xx"
+  }
+  target {
+    name    = "grafana"
+    address = "https://grafana." + sys.env("FLYP_TEST_DOMAIN") + "/api/health"
+    module  = "http_2xx"
+  }
+  target {
+    name    = "flyp-api"
+    address = "http://flyp-api:8000/api/health"
+    module  = "http_2xx"
+  }
+  target {
+    name    = "flyp-api-public"
+    address = "https://app." + sys.env("FLYP_TEST_DOMAIN") + "/api/health"
+    module  = "http_2xx"
+  }
+}
+
+prometheus.scrape "uptime" {
+  targets         = prometheus.exporter.blackbox.uptime.targets
+  scrape_interval = "30s"
+  job_name        = "uptime"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+  endpoint {
+    url = "http://flyp-prometheus:9090/api/v1/write"
+  }
+}
