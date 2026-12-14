@@ -23,10 +23,10 @@
       "name": "CPython",
       "repo": "https://github.com/python/cpython",
       "licence": "PSF-2.0",
-      "used_in": ["repository tools"],
+      "used_in": ["repository tools", "test system: the alert relay, on the official python:3.14.10-slim-trixie image (P3)"],
       "status": "adopted",
       "watch": ["cpython"],
-      "note": "3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026: not affected, our tools keep no cookies. 3.15 not taken up yet"
+      "note": "3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026 and again 14 December 2026 for the alert relay: not affected, our tools and the relay keep no cookies. 3.15 not taken up yet"
     },
     {
       "name": "ERPNext integrations (the maintainers' own)",

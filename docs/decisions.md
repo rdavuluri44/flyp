@@ -5,6 +5,32 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 
 ## 2026-12-14
 
+### Alerts reach the admin in a chat room until there is internet mail (P3)
+
+- **Asked (14 December 2026, owner's main session for P3):** monitoring alerts must reach the admin; with no internet
+  mail yet, deliver them to a Matrix room on Flyp's own Synapse, serious ones at once and the rest as a daily
+  summary, as the working agreements' "Alerts reach the right person" asks.
+- **What:** Grafana's alerting imports the rules of `prometheus/rules.yml` (one rule file, through Grafana's
+  Prometheus conversion API) and sends every alert by webhook to `flyp-alert-relay`, a small relay of our own
+  (Python standard library, on the official Python image the Flyp API already uses). The relay posts `critical`
+  alerts at once and on resolution, the rest in a daily summary (sent even when empty, so its absence shows a
+  fault), keeps every message on disk while chat is down and reports the outage when chat is back. It posts as
+  `flyp-alerts`, made with the Matrix Authentication Service's `mas-cli`, into the unencrypted room "Flyp alerts",
+  whose people are the alert group's members (a setting). Until mail exists the fallback is Grafana's page.
+- **Why our own relay:** no maintained relay does the daily summary, the outbox across a chat outage and the room's
+  members from a setting; Grafana's own contact points have no Matrix integration and cannot batch a day. The relay
+  is about 500 lines with unit tests and adds no new image or dependency.
+- **Alternative on record:** metio/matrix-alertmanager-receiver (GPL-3.0, Go; release 2026.12.9 of 9 December 2026,
+  not archived, no published advisories, checked 14 December 2026 on GitHub): posts Alertmanager-format webhooks
+  to Matrix at once, but has no daily summary or outbox, so we would still need code around it and one more image to
+  pin and copy. jaywink/matrix-alertmanager (MIT, Node.js; no release since v0.10.0) set aside for the same reasons.
+  Prometheus Alertmanager instead of Grafana's alerting: set aside to keep one alerting place (Grafana) as asked.
+- **Unencrypted room:** the relay holds no device keys; the texts carry no secrets (the relay hides anything that
+  looks like one) and stay on Flyp's own server with federation off.
+- **Advisories checked (14 December 2026):** Grafana 13.4.0 and CPython 3.14.10 as recorded in the open-source list;
+  nothing new is pinned.
+- **Where (SOP, guide):** `docs/guides/operations-test-system.md`.
+
 ### The test system's base: layout, local certificate authority, sign-in and monitoring (P3)
 
 - **Owner (14 December 2026):** "go, start P3 on the FX machine".
