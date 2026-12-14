@@ -17,11 +17,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 
 import * as sdk from 'matrix-js-sdk';
-import { logger as sdkLogger } from 'matrix-js-sdk/lib/logger.js';
 
 import { openClient, readKey } from '../src/device.mjs';
+import { quiet } from '../src/quiet.mjs';
 
-sdkLogger.setLevel?.('warn');
+quiet();
 const env = process.env;
 const { client, disk, userId, deviceId } = await openClient({
   baseUrl: env.FLYP_E2E_SYNAPSE || 'http://flyp-synapse:8008',

@@ -15,6 +15,7 @@
   "dependencies": {
     "@matrix-org/matrix-sdk-crypto-wasm": "19.2.0",
     "fake-indexeddb": "6.2.9",
+    "loglevel": "1.9.2",
     "matrix-js-sdk": "45.2.0"
   },
   "overrides": {

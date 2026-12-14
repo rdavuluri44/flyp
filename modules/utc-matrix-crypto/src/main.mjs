@@ -7,17 +7,15 @@ import 'fake-indexeddb/auto';
 
 import fs from 'node:fs';
 
-import { logger as sdkLogger } from 'matrix-js-sdk/lib/logger.js';
-
 import { SpaceDevice } from './device.mjs';
+import { quiet } from './quiet.mjs';
 import { errorKind, event } from './log.mjs';
 import { createServer } from './server.mjs';
 import { SettingError, deployment, fromEnvironment } from './settings.mjs';
 
 const RETRY_SECONDS = [5, 15, 60, 300];
 
-// matrix-js-sdk's own logging stays at warnings: its debug lines name rooms and events.
-sdkLogger.setLevel?.('warn');
+quiet();
 
 let settings;
 try {
