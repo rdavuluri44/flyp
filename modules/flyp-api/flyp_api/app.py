@@ -33,6 +33,8 @@ from .models import (SPACE_CLOSED_BY_DURESS, SPACE_NEW, SPACE_READY, SPACE_SETTI
 from .security import (DURESS_MESSAGE, Refusal, b64url, from_b64url, hash_pin, new_token, pin_matches,
                        refuse_prf_output, token_hash)
 from .settings import SETTINGS, Config, from_environment
+from .utc import routes as utc_routes
+from .utc import spaces as utc_space_config
 
 USERNAME = re.compile(r'^[a-z0-9][a-z0-9._-]{1,31}$')
 WRAPPED_KEY_BYTES = 32 + 16  # a 256-bit space key plus the AES-GCM tag
@@ -76,7 +78,7 @@ class PinIn(BaseModel):
 
 # ---------------------------------------------------------------------------------------------------- the app
 def create_app(config: Config | None = None, clock: Callable[[], dt.datetime] = now,
-               server_secret: bytes | None = None) -> FastAPI:
+               server_secret: bytes | None = None, utc_sources: dict | None = None) -> FastAPI:
     config = config or from_environment()
     logs.setup()
     engine = create_async_engine(config.deployment.database_url, pool_pre_ping=True)
@@ -544,6 +546,11 @@ def create_app(config: Config | None = None, clock: Callable[[], dt.datetime] = 
         await s.commit()
         logs.event('duress_pin_cleared', user=user.id)
         return {'duress_pin': False}
+
+    # ------------------------------------------------------------------------------------------------ UTC
+    utc_spaces = utc_space_config.load(config.deployment.utc_spaces_file)
+    app.include_router(utc_routes.build_router(config, db, current, lambda: utc_spaces, **(utc_sources or {})))
+    app.state.utc_spaces = utc_spaces
 
     # ------------------------------------------------------------------------------------------------ the web client
     if static_dir and static_dir.is_dir():

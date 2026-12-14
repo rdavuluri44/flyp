@@ -1,0 +1,88 @@
+"""Which spaces the UTC service takes in, and how it reaches each space's sources.
+
+The deployment writes one JSON file (`FLYP_UTC_SPACES_FILE`); secrets are separate files it names, never values in it:
+
+    {"spaces": [{"name": "demo1", "kind": "user", "owners": ["demo1"],
+                 "mail": {"url": "http://<space mail server>:8080", "account": "<mailbox address>",
+                          "addresses": ["<mailbox address>"], "login_as": "admin",
+                          "secret_file": "/run/flyp/utc/demo1/mail"},
+                 "matrix": {"url": "http://<synapse>:8008", "user_id": "@demo1:<server>",
+                            "token_file": "/run/flyp/utc/demo1/matrix"}}]}
+
+`mail.login_as` names the mail server's administrator that may act as the mailbox (Stalwart's `<mailbox>%<admin>`
+login); see the guide for why. A space without `matrix` takes in mail only.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+NAME = re.compile(r'^[a-z][a-z0-9]{1,19}$')
+
+
+@dataclass(frozen=True)
+class MailSource:
+    url: str
+    account: str
+    addresses: tuple[str, ...]
+    login_as: str
+    secret_file: str
+
+    def login(self) -> tuple[str, str]:
+        secret = Path(self.secret_file).read_text(encoding='utf-8').strip()
+        user = f'{self.account}%{self.login_as}' if self.login_as else self.account
+        return user, secret
+
+
+@dataclass(frozen=True)
+class ChatSource:
+    url: str
+    user_id: str
+    token_file: str
+
+    def token(self) -> str:
+        return Path(self.token_file).read_text(encoding='utf-8').strip()
+
+
+@dataclass(frozen=True)
+class Space:
+    name: str
+    kind: str = 'user'
+    owners: tuple[str, ...] = ()
+    mail: MailSource | None = None
+    matrix: ChatSource | None = None
+    extra: dict = field(default_factory=dict)
+
+    def channels(self) -> dict:
+        return {'mail': self.mail is not None, 'chat': self.matrix is not None}
+
+
+def parse(data: dict) -> dict[str, Space]:
+    spaces: dict[str, Space] = {}
+    for row in data.get('spaces', []):
+        name = row['name']
+        if not NAME.match(name):
+            raise ValueError(f'space name not allowed: {name!r}')
+        mail = row.get('mail')
+        chat = row.get('matrix')
+        spaces[name] = Space(
+            name=name, kind=row.get('kind', 'user'), owners=tuple(row.get('owners', ())),
+            mail=MailSource(mail['url'].rstrip('/'), mail['account'].lower(),
+                            tuple(a.lower() for a in mail.get('addresses', [mail['account']])),
+                            mail.get('login_as', ''), mail['secret_file']) if mail else None,
+            matrix=ChatSource(chat['url'].rstrip('/'), chat['user_id'], chat['token_file']) if chat else None)
+    return spaces
+
+
+def load(path: str) -> dict[str, Space]:
+    if not path or not Path(path).is_file():
+        return {}
+    return parse(json.loads(Path(path).read_text(encoding='utf-8')))
+
+
+def spaces_of(spaces: dict[str, Space], username: str) -> list[Space]:
+    """The spaces a signed-in person owns. Until sign-in links Flyp names to authentik names, the Flyp name must be
+    the same as the owner's name in the space (see the guide)."""
+    return [s for s in spaces.values() if username in s.owners]

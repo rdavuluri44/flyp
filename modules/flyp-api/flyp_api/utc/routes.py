@@ -1,0 +1,504 @@
+"""The UTC calls of the Flyp API, under /api/utc. Refusal codes are listed in
+docs/guides/unified-threaded-communication.md."""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import uuid
+from typing import Any, Callable
+
+import httpx
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import logs
+from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS, UtcIdentity,
+                      UtcItem, UtcItemSubject, UtcItemTag, UtcPerson, UtcRoom, UtcSubject, User)
+from ..security import Refusal
+from ..settings import Config
+from . import index
+from .jmap import Jmap, JmapError
+from .matrix import Matrix, MatrixError
+from .spaces import Space, spaces_of
+
+LIST_LIMIT = 2000  # items read for one list; older ones are reached through their thread
+
+
+class NameIn(BaseModel):
+    name: str = Field(max_length=200)
+
+
+class SubjectIn(BaseModel):
+    name: str = Field(max_length=120)
+
+
+class TagIn(BaseModel):
+    tag: str = Field(max_length=64)
+
+
+class LinkIn(BaseModel):
+    person_id: uuid.UUID | None = None
+    identity_id: uuid.UUID | None = None
+
+
+class IdentityIn(BaseModel):
+    kind: str = Field(max_length=16)
+    value: str = Field(max_length=320)
+
+
+class ReplyIn(BaseModel):
+    text: str = Field(max_length=200000)
+
+
+def default_jmap(space: Space) -> Jmap:
+    return Jmap(space.mail.url, space.mail.login())
+
+
+def default_matrix(space: Space) -> Matrix:
+    return Matrix(space.matrix.url, space.matrix.token())
+
+
+def build_router(config: Config, db: Callable, current: Callable, spaces: Callable[[], dict[str, Space]],
+                 jmap_for: Callable[[Space], Jmap] = default_jmap,
+                 matrix_for: Callable[[Space], Matrix] = default_matrix) -> APIRouter:
+    router = APIRouter(prefix='/api/utc')
+
+    # ------------------------------------------------------------------------------------------------ helpers
+    def space_of(user: User, name: str) -> Space:
+        if user.space_state == SPACE_CLOSED_BY_DURESS:
+            raise Refusal('space_closed_by_duress', 409)
+        found = {s.name: s for s in spaces_of(spaces(), user.username)}
+        if name not in found:
+            raise Refusal('utc_unknown_space', 404)
+        return found[name]
+
+    async def person(s: AsyncSession, space: Space, person_id: uuid.UUID) -> UtcPerson:
+        row = await s.get(UtcPerson, person_id)
+        if row is None or row.space != space.name:
+            raise Refusal('utc_not_found', 404)
+        return row
+
+    async def item(s: AsyncSession, space: Space, item_id: uuid.UUID) -> UtcItem:
+        row = await s.get(UtcItem, item_id)
+        if row is None or row.space != space.name:
+            raise Refusal('utc_not_found', 404)
+        return row
+
+    async def subject(s: AsyncSession, space: Space, name: str) -> UtcSubject:
+        name = index.clean_name(name)[:120]
+        if not name:
+            raise Refusal('utc_name_invalid')
+        row = (await s.execute(select(UtcSubject).where(UtcSubject.space == space.name, UtcSubject.name == name))
+               ).scalar_one_or_none()
+        if row is None:
+            row = UtcSubject(id=uuid.uuid4(), space=space.name, name=name)
+            s.add(row)
+            await s.flush()
+        return row
+
+    async def items_out(s: AsyncSession, rows: list[UtcItem]) -> list[dict]:
+        ids = [r.id for r in rows]
+        idents = {r.identity_id for r in rows if r.identity_id}
+        ident_rows = {i.id: i for i in (await s.execute(
+            select(UtcIdentity).where(UtcIdentity.id.in_(idents)))).scalars()} if idents else {}
+        people = {p.id: p for p in (await s.execute(select(UtcPerson).where(
+            UtcPerson.id.in_({i.person_id for i in ident_rows.values()})))).scalars()} if ident_rows else {}
+        subjects: dict[uuid.UUID, list[dict]] = {}
+        tags: dict[uuid.UUID, list[str]] = {}
+        if ids:
+            for link, subj in (await s.execute(select(UtcItemSubject, UtcSubject).join(
+                    UtcSubject, UtcSubject.id == UtcItemSubject.subject_id).where(UtcItemSubject.item_id.in_(ids)))):
+                subjects.setdefault(link.item_id, []).append({'id': str(subj.id), 'name': subj.name})
+            for tag in (await s.execute(select(UtcItemTag).where(UtcItemTag.item_id.in_(ids)))).scalars():
+                tags.setdefault(tag.item_id, []).append(tag.tag)
+        out = []
+        for r in rows:
+            ident = ident_rows.get(r.identity_id)
+            who = people.get(ident.person_id) if ident else None
+            out.append({
+                'id': str(r.id), 'channel': r.channel, 'kind': r.kind, 'direction': r.direction,
+                'source': r.source, 'sent_at': r.sent_at.isoformat(), 'title': r.title, 'preview': r.preview,
+                'folder': r.folder, 'sender_name': r.sender_name,
+                'identity': {'id': str(ident.id), 'kind': ident.kind, 'value': ident.value} if ident else None,
+                'person': {'id': str(who.id), 'name': who.name, 'state': who.state} if who else None,
+                'subjects': sorted(subjects.get(r.id, []), key=lambda x: x['name']),
+                'tags': sorted(tags.get(r.id, [])),
+                'can_reply': r.kind == 'message' and (who is None or who.state != PERSON_BLOCKED)})
+        return out
+
+    async def folder_items(s: AsyncSession, space: Space, folder: str) -> list[UtcItem]:
+        return list((await s.execute(select(UtcItem).where(UtcItem.space == space.name, UtcItem.folder == folder)
+                                     .order_by(UtcItem.sent_at.desc()).limit(LIST_LIMIT))).scalars())
+
+    async def card(s: AsyncSession, row: UtcPerson) -> dict:
+        idents = (await s.execute(select(UtcIdentity).where(UtcIdentity.person_id == row.id)
+                                  .order_by(UtcIdentity.kind, UtcIdentity.value))).scalars().all()
+        return {'id': str(row.id), 'name': row.name, 'state': row.state,
+                'identities': [{'id': str(i.id), 'kind': i.kind, 'value': i.value, 'display_name': i.display_name}
+                               for i in idents],
+                'suggestions': [{'id': str(p.id), 'name': p.name} for p in await index.suggestions(s, row)]}
+
+    def grouped(rows: list[dict], key: Callable[[dict], Any]) -> list[dict]:
+        groups: dict[Any, dict] = {}
+        for r in rows:
+            k = key(r)
+            if k is None:
+                continue
+            g = groups.setdefault(k, {'count': 0, 'channels': set(), 'last': r})
+            g['count'] += 1
+            g['channels'].add(r['channel'])
+        return [{'count': g['count'], 'channels': sorted(g['channels']), 'last': g['last']} for g in groups.values()]
+
+    # ------------------------------------------------------------------------------------------------ calls
+    @router.get('/spaces')
+    async def list_spaces(who=Depends(current)) -> dict:
+        _, user = who
+        return {'spaces': [{'name': sp.name, 'kind': sp.kind, 'channels': sp.channels()}
+                           for sp in spaces_of(spaces(), user.username)]}
+
+    @router.get('/{space_name}/threads/contacts')
+    async def threads_by_contact(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        rows = await items_out(s, await folder_items(s, space, FOLDER_INBOX))
+        threads = grouped(rows, lambda r: r['person']['id'] if r['person'] else None)
+        return {'threads': [{'person': t['last']['person'], 'count': t['count'], 'channels': t['channels'],
+                             'last': t['last']} for t in threads]}
+
+    @router.get('/{space_name}/threads/subjects')
+    async def threads_by_subject(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        subjects = (await s.execute(select(UtcSubject).where(UtcSubject.space == space.name)
+                                    .order_by(UtcSubject.name))).scalars().all()
+        out = []
+        for subj in subjects:
+            ids = select(UtcItemSubject.item_id).where(UtcItemSubject.subject_id == subj.id)
+            rows = (await s.execute(select(UtcItem).where(UtcItem.id.in_(ids)).order_by(UtcItem.sent_at.desc())
+                                    )).scalars().all()
+            listed = await items_out(s, list(rows[:1]))
+            people = {r.identity_id for r in rows if r.identity_id}
+            out.append({'subject': {'id': str(subj.id), 'name': subj.name}, 'count': len(rows),
+                        'channels': sorted({r.channel for r in rows}), 'people': len(people),
+                        'last': listed[0] if listed else None})
+        return {'threads': out}
+
+    @router.get('/{space_name}/people/{person_id}')
+    async def get_person(space_name: str, person_id: uuid.UUID, who=Depends(current),
+                         s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        return await card(s, await person(s, space, person_id))
+
+    @router.get('/{space_name}/people/{person_id}/items')
+    async def person_items(space_name: str, person_id: uuid.UUID, who=Depends(current),
+                           s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        idents = select(UtcIdentity.id).where(UtcIdentity.person_id == row.id)
+        rows = (await s.execute(select(UtcItem).where(UtcItem.identity_id.in_(idents))
+                                .order_by(UtcItem.sent_at).limit(LIST_LIMIT))).scalars().all()
+        return {'person': await card(s, row), 'items': await items_out(s, list(rows))}
+
+    @router.get('/{space_name}/subjects/{subject_id}/items')
+    async def subject_items(space_name: str, subject_id: uuid.UUID, who=Depends(current),
+                            s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        subj = await s.get(UtcSubject, subject_id)
+        if subj is None or subj.space != space.name:
+            raise Refusal('utc_not_found', 404)
+        ids = select(UtcItemSubject.item_id).where(UtcItemSubject.subject_id == subj.id)
+        rows = (await s.execute(select(UtcItem).where(UtcItem.id.in_(ids)).order_by(UtcItem.sent_at))
+                ).scalars().all()
+        return {'subject': {'id': str(subj.id), 'name': subj.name}, 'items': await items_out(s, list(rows))}
+
+    @router.get('/{space_name}/requests')
+    async def requests(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        rows = await items_out(s, await folder_items(s, space, FOLDER_REQUESTS))
+        groups = grouped(rows, lambda r: r['person']['id'] if r['person'] else None)
+        return {'requests': [{'person': g['last']['person'], 'count': g['count'], 'channels': g['channels'],
+                              'last': g['last']} for g in groups]}
+
+    @router.get('/{space_name}/junk')
+    async def junk(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        return {'items': await items_out(s, await folder_items(s, space, FOLDER_JUNK)),
+                'kept_days': config.utc_junk_days}
+
+    @router.get('/{space_name}/subjects')
+    async def subjects(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        rows = (await s.execute(select(UtcSubject).where(UtcSubject.space == space.name).order_by(UtcSubject.name)
+                                )).scalars().all()
+        return {'subjects': [{'id': str(r.id), 'name': r.name} for r in rows]}
+
+    @router.post('/{space_name}/subjects')
+    async def new_subject(space_name: str, body: SubjectIn, who=Depends(current),
+                          s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await subject(s, space, body.name)
+        await s.commit()
+        return {'id': str(row.id), 'name': row.name}
+
+    # --- the screener's choices
+    @router.post('/{space_name}/people/{person_id}/accept')
+    async def accept(space_name: str, person_id: uuid.UUID, who=Depends(current), s: AsyncSession = Depends(db),
+                     ) -> dict:
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        if row.state == PERSON_BLOCKED:
+            raise Refusal('utc_person_blocked', 409)
+        await index.accept(s, row)
+        joined = await join_invites(s, space, row)
+        await s.commit()
+        logs.event('utc_person_accepted', user=who[1].id, space=space.name, count=joined)
+        return await card(s, row)
+
+    async def join_invites(s: AsyncSession, space: Space, row: UtcPerson) -> int:
+        """Accepting a person also accepts their chat invitations."""
+        idents = select(UtcIdentity.id).where(UtcIdentity.person_id == row.id)
+        invites = (await s.execute(select(UtcItem).where(UtcItem.identity_id.in_(idents),
+                                                         UtcItem.kind == 'invite'))).scalars().all()
+        if not invites or not space.matrix:
+            return 0
+        matrix = matrix_for(space)
+        joined = 0
+        try:
+            for inv in invites:
+                try:
+                    await matrix.join(inv.source_thread)
+                    joined += 1
+                except MatrixError:
+                    pass
+        finally:
+            await matrix.close()
+        return joined
+
+    @router.post('/{space_name}/people/{person_id}/block')
+    async def block(space_name: str, person_id: uuid.UUID, who=Depends(current), s: AsyncSession = Depends(db)
+                    ) -> dict:
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        await index.block(s, row)
+        await s.commit()
+        logs.event('utc_person_blocked', user=who[1].id, space=space.name)
+        return await card(s, row)
+
+    @router.post('/{space_name}/people/{person_id}/unblock')
+    async def unblock(space_name: str, person_id: uuid.UUID, who=Depends(current), s: AsyncSession = Depends(db)
+                      ) -> dict:
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        await index.unblock(s, row)
+        await s.commit()
+        return await card(s, row)
+
+    @router.post('/{space_name}/people/{person_id}/file')
+    async def file_into_subject(space_name: str, person_id: uuid.UUID, body: SubjectIn, who=Depends(current),
+                                s: AsyncSession = Depends(db)) -> dict:
+        """From Requests: accept the person and file their waiting items into a subject."""
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        if row.state == PERSON_BLOCKED:
+            raise Refusal('utc_person_blocked', 409)
+        subj = await subject(s, space, body.name)
+        idents = select(UtcIdentity.id).where(UtcIdentity.person_id == row.id)
+        waiting = (await s.execute(select(UtcItem).where(UtcItem.identity_id.in_(idents),
+                                                         UtcItem.folder == FOLDER_REQUESTS))).scalars().all()
+        for it in waiting:
+            if await s.get(UtcItemSubject, (it.id, subj.id)) is None:
+                s.add(UtcItemSubject(item_id=it.id, subject_id=subj.id))
+        await index.accept(s, row)
+        await join_invites(s, space, row)
+        await s.commit()
+        return {'person': await card(s, row), 'subject': {'id': str(subj.id), 'name': subj.name}}
+
+    @router.post('/{space_name}/items/{item_id}/not-junk')
+    async def not_junk(space_name: str, item_id: uuid.UUID, who=Depends(current), s: AsyncSession = Depends(db)
+                       ) -> dict:
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        await index.not_junk(s, row)
+        await s.commit()
+        return (await items_out(s, [row]))[0]
+
+    # --- the contact card
+    @router.put('/{space_name}/people/{person_id}')
+    async def rename(space_name: str, person_id: uuid.UUID, body: NameIn, who=Depends(current),
+                     s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        name = index.clean_name(body.name)
+        if not name:
+            raise Refusal('utc_name_invalid')
+        row.name = name
+        await s.commit()
+        return await card(s, row)
+
+    @router.post('/{space_name}/people/{person_id}/link')
+    async def link(space_name: str, person_id: uuid.UUID, body: LinkIn, who=Depends(current),
+                   s: AsyncSession = Depends(db)) -> dict:
+        """Tie another card (all its identities) or one identity to this person."""
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        if body.identity_id:
+            ident = await s.get(UtcIdentity, body.identity_id)
+            if ident is None or ident.space != space.name:
+                raise Refusal('utc_not_found', 404)
+            moving = [ident]
+        elif body.person_id:
+            other = await person(s, space, body.person_id)
+            moving = list((await s.execute(select(UtcIdentity).where(UtcIdentity.person_id == other.id))).scalars())
+        else:
+            raise Refusal('utc_not_found', 404)
+        for ident in moving:
+            await index.link(s, row, ident)
+        await s.commit()
+        logs.event('utc_identity_linked', user=who[1].id, space=space.name, count=len(moving))
+        return await card(s, row)
+
+    @router.post('/{space_name}/people/{person_id}/identities')
+    async def add_identity(space_name: str, person_id: uuid.UUID, body: IdentityIn, who=Depends(current),
+                           s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await person(s, space, person_id)
+        value = index.normalize(body.kind, body.value)
+        if body.kind not in index.IDENTITY_KINDS or not value or (body.kind == 'email' and '@' not in value) or (
+                body.kind == 'matrix' and not (value.startswith('@') and ':' in value)):
+            raise Refusal('utc_identity_invalid')
+        ident = await index.identity(s, space.name, body.kind, value)
+        await index.link(s, row, ident)
+        await s.commit()
+        return await card(s, row)
+
+    @router.post('/{space_name}/identities/{identity_id}/unlink')
+    async def unlink(space_name: str, identity_id: uuid.UUID, who=Depends(current), s: AsyncSession = Depends(db)
+                     ) -> dict:
+        space = space_of(who[1], space_name)
+        ident = await s.get(UtcIdentity, identity_id)
+        if ident is None or ident.space != space.name:
+            raise Refusal('utc_not_found', 404)
+        row = await index.unlink(s, ident)
+        await s.commit()
+        return await card(s, row)
+
+    # --- subjects and tags on items
+    @router.post('/{space_name}/items/{item_id}/subjects')
+    async def add_subject(space_name: str, item_id: uuid.UUID, body: SubjectIn, who=Depends(current),
+                          s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        subj = await subject(s, space, body.name)
+        if await s.get(UtcItemSubject, (row.id, subj.id)) is None:
+            s.add(UtcItemSubject(item_id=row.id, subject_id=subj.id))
+        await s.commit()
+        return (await items_out(s, [row]))[0]
+
+    @router.delete('/{space_name}/items/{item_id}/subjects/{subject_id}')
+    async def remove_subject(space_name: str, item_id: uuid.UUID, subject_id: uuid.UUID, who=Depends(current),
+                             s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        link_row = await s.get(UtcItemSubject, (row.id, subject_id))
+        if link_row:
+            await s.delete(link_row)
+        await s.commit()
+        return (await items_out(s, [row]))[0]
+
+    @router.post('/{space_name}/items/{item_id}/tags')
+    async def add_tag(space_name: str, item_id: uuid.UUID, body: TagIn, who=Depends(current),
+                      s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        tag = index.clean_name(body.tag).lower()[:64]
+        if not tag:
+            raise Refusal('utc_name_invalid')
+        if await s.get(UtcItemTag, (row.id, tag)) is None:
+            s.add(UtcItemTag(item_id=row.id, tag=tag))
+        await s.commit()
+        return (await items_out(s, [row]))[0]
+
+    @router.delete('/{space_name}/items/{item_id}/tags/{tag}')
+    async def remove_tag(space_name: str, item_id: uuid.UUID, tag: str, who=Depends(current),
+                         s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        found = await s.get(UtcItemTag, (row.id, tag))
+        if found:
+            await s.delete(found)
+        await s.commit()
+        return (await items_out(s, [row]))[0]
+
+    # --- replies go back the way the item came
+    @router.post('/{space_name}/items/{item_id}/reply')
+    async def reply(space_name: str, item_id: uuid.UUID, body: ReplyIn, who=Depends(current),
+                    s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        text = body.text.strip()
+        if not text:
+            raise Refusal('utc_reply_empty')
+        if len(text) > config.utc_reply_max_chars:
+            raise Refusal('utc_reply_too_long')
+        if row.kind != 'message':
+            raise Refusal('utc_reply_not_possible', 409)
+        ident = await s.get(UtcIdentity, row.identity_id) if row.identity_id else None
+        who_row = await s.get(UtcPerson, ident.person_id) if ident else None
+        if who_row and who_row.state == PERSON_BLOCKED:
+            raise Refusal('utc_person_blocked', 409)
+        sent_at = dt.datetime.now(dt.timezone.utc)
+        if row.source == 'jmap':
+            if not space.mail or ident is None or ident.kind != 'email':
+                raise Refusal('utc_reply_not_possible', 409)
+            title = row.title or ''
+            title = title if title.lower().startswith('re:') else ('Re: ' + title).strip()
+            jmap = jmap_for(space)
+            try:
+                new_id = await jmap.send(space.mail.account, [{'email': ident.value}], title, text,
+                                         in_reply_to=row.message_id)
+            except (JmapError, httpx.HTTPError, OSError) as error:
+                logs.event('utc_reply_failed', logging.WARNING, space=space.name, source='mail',
+                           code=getattr(error, 'kind', type(error).__name__))
+                raise Refusal('utc_source_unavailable', 502) from None
+            finally:
+                await jmap.close()
+            new = index.NewItem(source='jmap', source_id=new_id, source_thread=row.source_thread, channel='mail',
+                                direction='out', sent_at=sent_at, preview=index.short(text, config.utc_preview_chars),
+                                title=title)
+        elif row.source == 'matrix':
+            if not space.matrix:
+                raise Refusal('utc_reply_not_possible', 409)
+            matrix = matrix_for(space)
+            try:
+                event_id = await matrix.send_text(row.source_thread, text, reply_to=row.source_id)
+            except (MatrixError, httpx.HTTPError, OSError) as error:
+                logs.event('utc_reply_failed', logging.WARNING, space=space.name, source='matrix',
+                           code=getattr(error, 'kind', type(error).__name__))
+                raise Refusal('utc_source_unavailable', 502) from None
+            finally:
+                await matrix.close()
+            room = (await s.execute(select(UtcRoom).where(UtcRoom.space == space.name,
+                                                          UtcRoom.room_id == row.source_thread))).scalar_one_or_none()
+            new = index.NewItem(source='matrix', source_id=event_id, source_thread=row.source_thread,
+                                channel=room.channel if room else row.channel, direction='out', sent_at=sent_at,
+                                preview=index.short(text, config.utc_preview_chars), title=row.title)
+        else:
+            raise Refusal('utc_reply_not_possible', 409)
+        out, _ = await index.put_item(s, space.name, ident, new)
+        for link_row in (await s.execute(select(UtcItemSubject).where(UtcItemSubject.item_id == row.id))).scalars():
+            # A reply stays in the subjects of the item it answers.
+            if await s.get(UtcItemSubject, (out.id, link_row.subject_id)) is None:
+                s.add(UtcItemSubject(item_id=out.id, subject_id=link_row.subject_id))
+        await s.commit()
+        logs.event('utc_reply_sent', user=who[1].id, space=space.name, source=row.source)
+        return (await items_out(s, [out]))[0]
+
+    @router.get('/{space_name}/counts')
+    async def counts(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        rows = (await s.execute(select(UtcItem.folder, func.count()).where(UtcItem.space == space.name)
+                                .group_by(UtcItem.folder))).all()
+        return {folder: n for folder, n in rows}
+
+    return router
+

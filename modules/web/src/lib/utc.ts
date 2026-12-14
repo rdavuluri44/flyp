@@ -1,0 +1,126 @@
+// Unified Threaded Communication in the browser: typed calls to /api/utc and small helpers for the screens.
+// All the work (taking in, the screener, sending replies) happens on the server; the browser only shows and asks.
+import type { Api } from './api';
+
+export type Channel = 'mail' | 'matrix' | 'whatsapp' | 'telegram';
+
+export type PersonRef = { id: string; name: string; state: 'known' | 'request' | 'blocked' };
+
+export type Item = {
+	id: string;
+	channel: Channel;
+	kind: 'message' | 'invite' | 'encrypted';
+	direction: 'in' | 'out';
+	source: 'jmap' | 'matrix';
+	sent_at: string;
+	title: string;
+	preview: string;
+	folder: string;
+	sender_name: string;
+	identity: { id: string; kind: string; value: string } | null;
+	person: PersonRef | null;
+	subjects: { id: string; name: string }[];
+	tags: string[];
+	can_reply: boolean;
+};
+
+export type Card = PersonRef & {
+	identities: { id: string; kind: string; value: string; display_name: string }[];
+	suggestions: { id: string; name: string }[];
+};
+
+export type ContactThread = { person: PersonRef; count: number; channels: Channel[]; last: Item };
+export type SubjectThread = {
+	subject: { id: string; name: string };
+	count: number;
+	people: number;
+	channels: Channel[];
+	last: Item | null;
+};
+export type UtcSpace = { name: string; kind: string; channels: { mail: boolean; chat: boolean } };
+
+export const CHANNEL_LABEL: Record<Channel, string> = {
+	mail: 'Mail',
+	matrix: 'Chat',
+	whatsapp: 'WhatsApp',
+	telegram: 'Telegram'
+};
+
+export const IDENTITY_LABEL: Record<string, string> = {
+	email: 'Mail address',
+	phone: 'Phone number',
+	matrix: 'Chat account',
+	whatsapp: 'WhatsApp',
+	telegram: 'Telegram'
+};
+
+/** Newest first, for lists of threads. */
+export function newestFirst<T extends { last: Item | null }>(threads: T[]): T[] {
+	return [...threads].sort((a, b) => (b.last?.sent_at ?? '').localeCompare(a.last?.sent_at ?? ''));
+}
+
+/** Oldest first, for the items of one thread, the way a conversation reads. */
+export function inOrder(items: Item[]): Item[] {
+	return [...items].sort((a, b) => a.sent_at.localeCompare(b.sent_at));
+}
+
+/** Who wrote an item, in words: "You", or the sender's name. */
+export function author(item: Item): string {
+	if (item.direction === 'out') return 'You';
+	return item.sender_name || item.person?.name || item.identity?.value || 'Unknown';
+}
+
+/** How a reply to this item will travel, shown next to the reply box. */
+export function replyRoute(item: Item): string {
+	if (item.source === 'jmap') return `by mail to ${item.identity?.value ?? 'the sender'}`;
+	return `in the same ${CHANNEL_LABEL[item.channel]} chat`;
+}
+
+export function when(iso: string, now: Date = new Date()): string {
+	const d = new Date(iso);
+	const sameDay = d.toDateString() === now.toDateString();
+	return sameDay
+		? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+		: d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+/** Which identity kind a typed value most likely is, for the "add an address or number" field. */
+export function guessKind(value: string): string {
+	const v = value.trim();
+	if (/^@[^:\s]+:\S+$/.test(v)) return 'matrix';
+	if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return 'email';
+	if (/^\+?[0-9 ()-]{6,}$/.test(v)) return 'phone';
+	return '';
+}
+
+export function utc(api: Api) {
+	const base = (space: string) => `utc/${encodeURIComponent(space)}`;
+	return {
+		spaces: () => api.get<{ spaces: UtcSpace[] }>('utc/spaces'),
+		contacts: (s: string) => api.get<{ threads: ContactThread[] }>(`${base(s)}/threads/contacts`),
+		subjects: (s: string) => api.get<{ threads: SubjectThread[] }>(`${base(s)}/threads/subjects`),
+		requests: (s: string) => api.get<{ requests: ContactThread[] }>(`${base(s)}/requests`),
+		junk: (s: string) => api.get<{ items: Item[]; kept_days: number }>(`${base(s)}/junk`),
+		person: (s: string, id: string) => api.get<{ person: Card; items: Item[] }>(`${base(s)}/people/${id}/items`),
+		subject: (s: string, id: string) =>
+			api.get<{ subject: { id: string; name: string }; items: Item[] }>(`${base(s)}/subjects/${id}/items`),
+		accept: (s: string, id: string) => api.post<Card>(`${base(s)}/people/${id}/accept`),
+		block: (s: string, id: string) => api.post<Card>(`${base(s)}/people/${id}/block`),
+		unblock: (s: string, id: string) => api.post<Card>(`${base(s)}/people/${id}/unblock`),
+		file: (s: string, id: string, name: string) => api.post(`${base(s)}/people/${id}/file`, { name }),
+		notJunk: (s: string, id: string) => api.post<Item>(`${base(s)}/items/${id}/not-junk`),
+		rename: (s: string, id: string, name: string) => api.put<Card>(`${base(s)}/people/${id}`, { name }),
+		link: (s: string, id: string, otherPerson: string) =>
+			api.post<Card>(`${base(s)}/people/${id}/link`, { person_id: otherPerson }),
+		addIdentity: (s: string, id: string, kind: string, value: string) =>
+			api.post<Card>(`${base(s)}/people/${id}/identities`, { kind, value }),
+		unlink: (s: string, identity: string) => api.post<Card>(`${base(s)}/identities/${identity}/unlink`),
+		addSubject: (s: string, item: string, name: string) => api.post<Item>(`${base(s)}/items/${item}/subjects`, { name }),
+		removeSubject: (s: string, item: string, subject: string) =>
+			api.del<Item>(`${base(s)}/items/${item}/subjects/${subject}`),
+		addTag: (s: string, item: string, tag: string) => api.post<Item>(`${base(s)}/items/${item}/tags`, { tag }),
+		reply: (s: string, item: string, text: string) => api.post<Item>(`${base(s)}/items/${item}/reply`, { text })
+	};
+}
+
+export type Utc = ReturnType<typeof utc>;

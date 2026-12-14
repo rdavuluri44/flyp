@@ -7,7 +7,8 @@ import json
 import logging
 import sys
 
-ALLOWED_FIELDS = {'user', 'session', 'reason', 'code', 'status', 'path', 'method', 'count', 'kind', 'ms'}
+ALLOWED_FIELDS = {'user', 'session', 'reason', 'code', 'status', 'path', 'method', 'count', 'kind', 'ms', 'space',
+                  'source'}
 
 _logger = logging.getLogger('flyp_api')
 

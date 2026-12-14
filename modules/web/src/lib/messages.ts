@@ -19,7 +19,16 @@ const API: Record<string, string> = {
 	unknown_passkey: 'That passkey is not registered to you.',
 	bad_wrapped_key: 'Something went wrong while protecting your key. Please try again.',
 	bad_encoding: 'Something went wrong. Please try again.',
-	bad_credential: 'Something went wrong. Please try again.'
+	bad_credential: 'Something went wrong. Please try again.',
+	utc_unknown_space: 'That space is not yours, or it does not exist.',
+	utc_not_found: 'That is no longer there. Reload the list.',
+	utc_name_invalid: 'Please type a name.',
+	utc_identity_invalid: 'That does not look like a mail address, phone number or chat account.',
+	utc_reply_empty: 'Type a reply first.',
+	utc_reply_too_long: 'That reply is too long to send.',
+	utc_reply_not_possible: 'This item cannot be answered from here.',
+	utc_person_blocked: 'This person is blocked. Unblock them first.',
+	utc_source_unavailable: 'The reply could not be sent: the mail or chat server did not accept it. Try again later.'
 };
 
 export function explain(error: unknown): string {

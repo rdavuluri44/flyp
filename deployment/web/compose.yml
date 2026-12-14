@@ -28,6 +28,10 @@ services:
       FLYP_DESKTOP_SESSIONS_MAX: ${FLYP_DESKTOP_SESSIONS_MAX:-}
       FLYP_SESSION_IDLE_MINUTES: ${FLYP_SESSION_IDLE_MINUTES:-}
       FLYP_SESSION_ABSOLUTE_HOURS: ${FLYP_SESSION_ABSOLUTE_HOURS:-}
+      FLYP_UTC_SPACES_FILE: /run/flyp/utc/spaces.json
+      FLYP_UTC_PREVIEW_CHARS: ${FLYP_UTC_PREVIEW_CHARS:-}
+      FLYP_UTC_JUNK_DAYS: ${FLYP_UTC_JUNK_DAYS:-}
+      FLYP_UTC_REPLY_MAX_CHARS: ${FLYP_UTC_REPLY_MAX_CHARS:-}
     volumes:
       - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
     networks: [flyp]
@@ -35,6 +39,36 @@ services:
       traefik.enable: 'true'
       traefik.http.routers.flyp-app.rule: Host(`app.${FLYP_TEST_DOMAIN:?}`)
       traefik.http.services.flyp-app.loadbalancer.server.port: '8000'
+  # UTC taking-in: mail (JMAP) and chat (Matrix) of every space into the index. Same image, no web port.
+  utc:
+    image: flyp-api:${FLYP_WEB_REVISION:-dev}
+    container_name: flyp-utc
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}  # the API runs the migrations
+    mem_limit: ${FLYP_UTC_MEMORY:-192m}
+    cpus: 0.5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["python", "-m", "flyp_api.utc.worker"]
+    # The image's health check asks the web port, which the worker does not have; its loops log every failure and
+    # retry, and the base monitoring alerts on a container that stops or restarts.
+    healthcheck:
+      disable: true
+    environment:
+      FLYP_DATABASE_URL: postgresql+asyncpg://flyp_api:{password}@flyp-postgres:5432/flyp_api
+      FLYP_DATABASE_PASSWORD_FILE: /run/flyp/db-password
+      FLYP_UTC_SPACES_FILE: /run/flyp/utc/spaces.json
+      FLYP_UTC_MAIL_POLL_SECONDS: ${FLYP_UTC_MAIL_POLL_SECONDS:-}
+      FLYP_UTC_CHAT_WAIT_SECONDS: ${FLYP_UTC_CHAT_WAIT_SECONDS:-}
+      FLYP_UTC_FIRST_IMPORT_DAYS: ${FLYP_UTC_FIRST_IMPORT_DAYS:-}
+      FLYP_UTC_PREVIEW_CHARS: ${FLYP_UTC_PREVIEW_CHARS:-}
+      FLYP_UTC_JUNK_DAYS: ${FLYP_UTC_JUNK_DAYS:-}
+    volumes:
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
+    networks: [flyp]
 networks:
   flyp:
     external: true

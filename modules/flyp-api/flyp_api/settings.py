@@ -40,6 +40,19 @@ SETTINGS: dict[str, Setting] = {s.name: s for s in (
             'How long a passkey challenge (registration or sign-in) stays valid'),
     Setting('duress_pin_min_length', 6, 6, 12, 'digits',
             'Shortest duress PIN accepted (digits only)'),
+    # Unified Threaded Communication (docs/guides/unified-threaded-communication.md)
+    Setting('utc_mail_poll_seconds', 30, 5, 600, 'seconds',
+            "How often the server asks each space's mail server for new and changed mail"),
+    Setting('utc_chat_wait_seconds', 30, 5, 120, 'seconds',
+            'How long one Matrix sync waits for new chat events before asking again'),
+    Setting('utc_first_import_days', 30, 1, 365, 'days',
+            'How far back mail is taken in the first time a space is indexed'),
+    Setting('utc_preview_chars', 200, 80, 500, 'characters',
+            'Length of the short preview the index keeps of each message'),
+    Setting('utc_junk_days', 30, 7, 365, 'days',
+            'Junk items leave the index this long after they arrived (the mail itself stays in the mail server)'),
+    Setting('utc_reply_max_chars', 10000, 500, 100000, 'characters',
+            'Longest reply the reply box sends'),
 )}
 
 
@@ -65,6 +78,7 @@ class Deployment:
     database_url: str = 'sqlite+aiosqlite:///./flyp-api-dev.sqlite'
     cookie_secure: bool = True
     static_dir: str = ''
+    utc_spaces_file: str = ''
 
 
 @dataclass(frozen=True)
@@ -116,5 +130,6 @@ def from_environment(env: os._Environ | dict[str, str] = os.environ) -> Config:
         database_url=database_url,
         cookie_secure=env.get('FLYP_COOKIE_SECURE', '1') != '0',
         static_dir=env.get('FLYP_STATIC_DIR', ''),
+        utc_spaces_file=env.get('FLYP_UTC_SPACES_FILE', ''),
     )
     return Config(deployment, values)

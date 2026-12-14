@@ -49,12 +49,17 @@ for pair in "db-password=$FLYP_SECRETS/db/flyp_api" "server-secret=$FLYP_SECRETS
   install -m 400 "${pair#*=}" "$target" && chown "$API_UID:$API_UID" "$target"
 done
 
-echo "== logs of the running container, kept before it is recreated"
+echo "== UTC access to each space's mail and chat"
+FLYP_TEST_DOMAIN=$FLYP_TEST_DOMAIN FLYP_SECRETS=$FLYP_SECRETS python3 "$HERE/utc_access.py" ${FLYP_UTC_TEST_PEOPLE:+--test-people $FLYP_UTC_TEST_PEOPLE}
+
+echo "== logs of the running containers, kept before they are recreated"
 install -d -m 700 /var/log/flyp/web
-if docker inspect flyp-api >/dev/null 2>&1; then
-  docker logs flyp-api 2>&1 | gzip > "/var/log/flyp/web/flyp-api-$(date -u +%Y%m%dT%H%M%SZ).log.gz" || true
-  find /var/log/flyp/web -name '*.log.gz' -mtime +30 -delete
-fi
+for c in flyp-api flyp-utc; do
+  if docker inspect "$c" >/dev/null 2>&1; then
+    docker logs "$c" 2>&1 | gzip > "/var/log/flyp/web/$c-$(date -u +%Y%m%dT%H%M%SZ).log.gz" || true
+  fi
+done
+find /var/log/flyp/web -name '*.log.gz' -mtime +30 -delete
 
 echo "== build and start ($FLYP_WEB_REVISION)"
 docker compose --project-directory "$HERE" -f "$HERE/compose.yml" build
@@ -66,6 +71,8 @@ for ((i = 0; i < 120; i += 5)); do
   sleep 5
 done
 [[ $s == healthy ]] || { echo "deploy.sh: flyp-api not healthy (state: ${s:-missing})" >&2; exit 1; }
+sleep 5
+[[ $(docker inspect -f '{{.State.Running}}' flyp-utc 2>/dev/null) == true ]] || { echo "deploy.sh: flyp-utc not running" >&2; exit 1; }
 install -d -m 755 "$FLYP_WEB_ROOT"
 echo "$rev" > "$FLYP_WEB_ROOT/REVISION"
 echo "flyp-api healthy at https://app.$FLYP_TEST_DOMAIN (revision $rev)"
