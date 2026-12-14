@@ -264,6 +264,29 @@
         "actions-setup-node"
       ],
       "note": "v7.2.0, pinned by commit. No advisories shown on 14 December 2026"
+    },
+    {
+      "name": "HTTPX",
+      "repo": "https://github.com/encode/httpx",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "watch": [
+        "httpx"
+      ],
+      "note": "0.29.0 (released 26 November 2026; two active maintainers). Our own thin JMAP and Matrix clients for UTC are built on it. Licence file read and OSV checked on 14 December 2026: no advisory open at 0.29.0 or at its pinned dependencies httpcore 1.0.9, h11 0.16.0, anyio 4.16.0, certifi 2026.11.20, idna 3.22"
+    },
+    {
+      "name": "matrix-nio",
+      "repo": "https://github.com/matrix-nio/matrix-nio",
+      "licence": "ISC",
+      "used_in": [
+        "considered for UTC (Matrix, end-to-end encrypted rooms)"
+      ],
+      "status": "evaluating",
+      "note": "Checked 14 December 2026 for reading end-to-end encrypted rooms on the server: fails 'actively maintained' (newest release 0.26.0 of 23 July 2026, no commit since then). Not used; encrypted rooms are not read in the first UTC slice"
     }
   ]
 }

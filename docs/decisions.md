@@ -5,6 +5,34 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 
 ## 2026-12-14
 
+### Unified Threaded Communication, first slice: an index on the server, our own thin clients (P9)
+
+- **Owner (14 December 2026):** "continue with UTC"; the design guide's "Unified Threaded Communication" (threads by
+  contact and by subject on the server, one screener for every channel, replies the way the item came).
+- **What:** the UTC index lives in the Flyp API's database (people, identities, subjects, tags, Matrix rooms, items
+  that link to the original in its own tool, taking-in cursors), one index per space. A worker container from the
+  same image takes in each space's mail over JMAP (a short poll, setting `utc_mail_poll_seconds`) and, for a person's
+  own space, Matrix chat through the space's own Matrix device (a token issued by the Matrix Authentication Service
+  for the owner, kept in the secret store). Chats bridged from WhatsApp and Telegram keep their channel. The
+  screener files each item into the person's thread, Requests, Junk (Stalwart's own verdict) or nowhere (blocked);
+  blocking a person blocks every identity on their card. Replies go out by JMAP submission or Matrix send.
+- **Why:** the design asks for the work on the server with thin apps; keeping each message in its own tool and only
+  a link and a preview in the index means nothing is copied twice and each tool stays the record.
+- **Tools:** our own thin JMAP and Matrix clients on HTTPX 0.29.0 (BSD-3-Clause, two active maintainers, released
+  26 November 2026), as the web client tool check of 14 December 2026 recommended for JMAP (no Python JMAP library met
+  the maintenance point; jmapc is GPL-3.0). For Matrix on the server: **matrix-nio fails "actively maintained"** (no
+  release or commit since 23 July 2026) and the Rust SDK's crypto has no published Python package, so encrypted
+  rooms are not read in this slice; their messages show as "not readable in this version". Alternative on record:
+  a small Node.js worker with matrix-bot-sdk and the Rust crypto for Node.js, or our own bindings to the Rust crypto.
+- **Choices left to the owner (defaults now):** writing to someone first makes them known; the address book's
+  addresses count as known; linking suggestions by equal names; the UTC reaches a mailbox as the space mail server's
+  administrator acting as the mailbox (Stalwart refuses passwords and app passwords for mailboxes signed in through
+  authentik; a narrower service access is to be revisited); a Flyp user's spaces are those whose owners list their
+  Flyp name, until the Flyp name is tied to the authentik account.
+- **Advisories checked (14 December 2026, OSV):** none open for httpx 0.29.0, httpcore 1.0.9, h11 0.16.0,
+  anyio 4.16.0, certifi 2026.11.20, idna 3.22.
+- **Where (SOP, guide):** `docs/guides/unified-threaded-communication.md`.
+
 ### Passkeys open the space key in the browser: one wrapped copy per passkey (P3)
 
 - **Owner (14 December 2026):** "go, start P3 on the FX machine"; the design guide's "Web client first" (passkeys

@@ -9,6 +9,10 @@ client (`modules/web`) from the same address, so the browser and the API share o
 The workflow and its rules are in [the sign-in and locked spaces guide](../../docs/guides/sign-in-and-locked-spaces.md);
 the key-wrapping design is in `docs/decisions.md`.
 
+It also holds each space's **Unified Threaded Communication (UTC)** index and runs, in a second container from the
+same image, the worker that takes in each space's mail (JMAP) and Matrix chats. The workflow, rules, calls and
+refusal codes are in [the UTC guide](../../docs/guides/unified-threaded-communication.md).
+
 What the server holds: public keys of passkeys, one wrapped (encrypted) copy of the space key per passkey, a random
 PRF salt per user, hashes of session tokens and of the duress PIN. What it never holds: the space key, any PRF
 output, a password.
@@ -39,6 +43,7 @@ are refused with `origin_refused`. Errors are JSON `{"error": "<code>"}`; the co
 | `GET /api/space` | yes | Space state and passkeys |
 | `PUT /api/space/wrapped-keys/{credential_id}` | yes | Stores a wrapped copy for a passkey this session has proved |
 | `PUT /api/duress-pin`, `DELETE /api/duress-pin` | yes | Sets or switches off the duress PIN |
+| `/api/utc/...` | yes | UTC: threads by contact and subject, Requests, Junk, contact cards, subjects and tags, replies (listed in the UTC guide) |
 
 ## Configuration
 
@@ -56,6 +61,12 @@ deployment's environment; an empty value means the default.
 | `FLYP_SESSION_ABSOLUTE_HOURS` | 12 | 1 to 24 hours | A session ends this long after sign-in, used or not |
 | `FLYP_CHALLENGE_SECONDS` | 300 | 60 to 600 seconds | How long a passkey challenge stays valid |
 | `FLYP_DURESS_PIN_MIN_LENGTH` | 6 | 6 to 12 digits | Shortest duress PIN accepted (digits only) |
+| `FLYP_UTC_MAIL_POLL_SECONDS` | 30 | 5 to 600 seconds | How often the worker asks each space's mail server for changes |
+| `FLYP_UTC_CHAT_WAIT_SECONDS` | 30 | 5 to 120 seconds | How long one Matrix sync waits for new events |
+| `FLYP_UTC_FIRST_IMPORT_DAYS` | 30 | 1 to 365 days | How far back mail is taken in the first time |
+| `FLYP_UTC_PREVIEW_CHARS` | 200 | 80 to 500 characters | Length of the preview kept of each message |
+| `FLYP_UTC_JUNK_DAYS` | 30 | 7 to 365 days | Junk items leave the index this long after they arrived |
+| `FLYP_UTC_REPLY_MAX_CHARS` | 10000 | 500 to 100000 characters | Longest reply sent |
 
 ### Deployment values (not settings)
 
@@ -69,8 +80,9 @@ deployment's environment; an empty value means the default.
 | `FLYP_SERVER_SECRET_FILE` | File holding a random secret used to make up sign-in options for unknown names |
 | `FLYP_COOKIE_SECURE` | `1` (default): the session cookie is `__Host-flyp`, Secure. `0` only for plain-HTTP tests |
 | `FLYP_STATIC_DIR` | Folder of the built web client; set in the image |
+| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
 
-Secrets (database password, server secret) are files generated on the server, never settings and never in the
+Secrets (database password, server secret, each space's mail and Matrix access) are files generated on the server, never settings and never in the
 repository.
 
 ## Running it
@@ -85,13 +97,15 @@ FLYP_COOKIE_SECURE=0 FLYP_DATABASE_URL=sqlite+aiosqlite:///./dev.sqlite .venv/bi
 # in modules/web: npm ci && npm run dev, then open http://localhost:5173
 ```
 
+The UTC worker: `python -m flyp_api.utc.worker` (same settings and database; it needs `FLYP_UTC_SPACES_FILE`).
+
 Test system: `deployment/web/deploy.sh` (see `deployment/web/README.md`).
 
 ## Logs
 
 One JSON object per line on standard output: time, level, event and a fixed list of fields (user id, session id,
 reason, code, status, the route pattern (never the path itself, which can carry a passkey id), method, count, kind,
-duration). Request bodies, names, tokens, PINs, salts and keys are
+duration, and for UTC the space's name and the source). Senders, subjects and message text are never logged. Request bodies, names, tokens, PINs, salts and keys are
 never logged; `flyp_api/logs.py` refuses any other field. A duress lock is logged as `space_closed` without a
 reason, the same as any other closing.
 
@@ -103,7 +117,9 @@ cd modules/flyp-api && python -m pytest -q
 
 Software passkeys (`tests/softauthn.py`) make real WebAuthn responses (P-256, "none" attestation) and compute PRF
 outputs the way a browser does. The tests cover the PRF rule, key-wrapping storage, session limits, the duress path,
-settings, logs and that the migrations match the models.
+settings, logs and that the migrations match the models. `tests/test_utc.py` runs the real JMAP and Matrix clients
+against in-memory servers (`tests/utc_fakes.py`): taking in, the screener, contact cards, subjects and reply routing.
+`tests/e2e_utc.py` is the end-to-end check on the test system (`deployment/web/e2e-utc.sh`).
 
 ## Licence
 

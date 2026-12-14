@@ -28,6 +28,7 @@
 | [TypeScript](https://github.com/microsoft/TypeScript) | Apache-2.0 | modules/web | Build tool only, not shipped; pinned in the lock file | 6.0.3 (build only). Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version |
 | [pytest](https://github.com/pytest-dev/pytest) | MIT | modules/flyp-api | Test tool only, not shipped | 9.2.0 (tests only). Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version |
 | [actions/setup-node](https://github.com/actions/setup-node) | MIT | module tests | daily watch: `actions-setup-node` | v7.2.0, pinned by commit. No advisories shown on 14 December 2026 |
+| [HTTPX](https://github.com/encode/httpx) | BSD-3-Clause | modules/flyp-api | daily watch: `httpx` | 0.29.0 (released 26 November 2026; two active maintainers). Our own thin JMAP and Matrix clients for UTC are built on it. Licence file read and OSV checked on 14 December 2026: no advisory open at 0.29.0 or at its pinned dependencies httpcore 1.0.9, h11 0.16.0, anyio 4.16.0, certifi 2026.11.20, idna 3.22 |
 
 ## Code borrowed into this repository
 
@@ -40,3 +41,4 @@
 | Project | Licence | Used in | Tracked | Note |
 |---|---|---|---|---|
 | [Forgejo](https://codeberg.org/forgejo/forgejo) | to verify | P4 | — | Recorded as the alternative for code hosting and checks; not examined |
+| [matrix-nio](https://github.com/matrix-nio/matrix-nio) | ISC | considered for UTC (Matrix, end-to-end encrypted rooms) | — | Checked 14 December 2026 for reading end-to-end encrypted rooms on the server: fails 'actively maintained' (newest release 0.26.0 of 23 July 2026, no commit since then). Not used; encrypted rooms are not read in the first UTC slice |

@@ -78,6 +78,14 @@
       "releases": "releases",
       "licence_sha": "a426ef259d6c5d705e9c1405075c3b318093c65e",
       "advisories": []
+    },
+    "httpx": {
+      "github": "encode/httpx",
+      "version": "0.29.0",
+      "reviewed": "0.29.0",
+      "releases": "releases",
+      "licence_sha": "ab79d16a3f4c6c894c028d1f7431811e8711b42b",
+      "advisories": []
     }
   }
 }
