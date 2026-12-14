@@ -71,7 +71,7 @@ from datetime import timedelta
 from django.utils.timezone import now
 from authentik.core.models import Group, User, UserTypes
 from authentik.recovery.lib import create_recovery_token
-link_only = {json.dumps(link_only)}
+link_only = {link_only!r}
 user = User.objects.filter(username={json.dumps(username)}).first()
 result = {{"missing_groups": [], "made": False}}
 if user is None and link_only:
