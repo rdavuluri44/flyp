@@ -133,6 +133,9 @@ services:
       PAPERLESS_DISABLE_REGULAR_LOGIN: "false"
       PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
       PAPERLESS_TRUSTED_PROXIES: ${FLYP_NETWORK_SUBNET}
+      # Behind Traefik: sign-in return addresses must be https (seen on the test system: http without these).
+      PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO", "https"]'
+      PAPERLESS_ACCOUNT_DEFAULT_HTTP_PROTOCOL: https
       USERMAP_UID: "1000"
       USERMAP_GID: "1000"
       # The test system's certificate authority, so sign-in can reach authentik over HTTPS.

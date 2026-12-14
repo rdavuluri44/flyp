@@ -939,6 +939,9 @@ def configure_nextcloud(values, space, with_signin):
                quiet=True)
         occ(space, 'app:enable', app_id)
     occ(space, 'background:cron')
+    # authentik and ONLYOFFICE answer on the flyp network's private addresses; Nextcloud refuses those by default
+    # ("violates local access rules", seen on the test system).
+    occ(space, 'config:system:set', 'allow_local_remote_servers', '--type=boolean', '--value=true')
     occ(space, 'config:system:set', 'maintenance_window_start', '--type=integer',
         '--value=%d' % values['FLYP_SPACE_MAINTENANCE_HOUR'])
     # Office editing through the shared ONLYOFFICE: the browser opens it at its HTTPS address; Nextcloud and the
