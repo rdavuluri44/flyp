@@ -90,6 +90,10 @@ discovery.relabel "uptime" {
     regex         = "(?:.*/)?([^/]+)"
     target_label  = "probe"
   }
+  rule {
+    target_label = "job"
+    replacement  = "uptime"
+  }
 }
 
 prometheus.scrape "uptime" {

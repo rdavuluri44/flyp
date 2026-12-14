@@ -61,6 +61,10 @@ class Watch(unittest.TestCase):
         get = lambda url, data=None: [{'name': n} for n in ('v1.2.0', 'v1.10.0', 'v2.0.0a1')]
         self.assertEqual(watch.newest(source, get), 'v1.10.0')
 
+    def test_a_tag_prefix_is_ignored(self):
+        self.assertEqual(watch.key('version/2026.11.0'), (2026, 11, 0))
+        self.assertGreater(watch.key('version/2026.11.1'), watch.key('2026.11.0'))
+
     def test_a_source_that_cannot_be_read_is_a_failure(self):
         def broken(url, data=None):
             raise OSError('down')
