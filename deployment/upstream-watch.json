@@ -26,7 +26,58 @@
       "releases": "tags",
       "licence_sha": "20cf39097c68baa17cc566b64e76d34ebf034044",
       "osv": "https://github.com/python/cpython",
-      "advisories": ["CVE-2026-124249"]
+      "advisories": [
+        "CVE-2026-124249"
+      ]
+    },
+    "fastapi": {
+      "github": "fastapi/fastapi",
+      "version": "0.168.0",
+      "reviewed": "0.168.0",
+      "releases": "releases",
+      "licence_sha": "3e92463e6bd522a2a21e5f0a80d8089d6c4be20d",
+      "advisories": []
+    },
+    "py-webauthn": {
+      "github": "duo-labs/py_webauthn",
+      "version": "3.0.1",
+      "reviewed": "v3.0.1",
+      "releases": "releases",
+      "licence_sha": "dca67f4f8aa81427be8cfaec21566c68338e7249",
+      "advisories": []
+    },
+    "uvicorn": {
+      "github": "Kludex/uvicorn",
+      "version": "0.57.0",
+      "reviewed": "0.57.0",
+      "releases": "releases",
+      "licence_sha": "a6bba14552c7673a7db57a5750ddb06508264273",
+      "advisories": []
+    },
+    "asyncpg": {
+      "github": "MagicStack/asyncpg",
+      "version": "0.32.0",
+      "reviewed": "v0.32.0",
+      "releases": "releases",
+      "licence_sha": "d931386122bbcedb3bd8a39345d034ff836ed467",
+      "advisories": []
+    },
+    "vite": {
+      "github": "vitejs/vite",
+      "version": "8.4.3",
+      "reviewed": "v8.4.3",
+      "releases": "releases",
+      "licence_sha": "b7e97ecb6aa4dd70b3e3a637afa2ae16feb7cd12",
+      "advisories": []
+    },
+    "actions-setup-node": {
+      "github": "actions/setup-node",
+      "version": "7.2.0",
+      "pin": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "reviewed": "v7.2.0",
+      "releases": "releases",
+      "licence_sha": "a426ef259d6c5d705e9c1405075c3b318093c65e",
+      "advisories": []
     }
   }
 }

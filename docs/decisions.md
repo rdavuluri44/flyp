@@ -3,6 +3,36 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
+## 2026-12-14
+
+### Passkeys open the space key in the browser: one wrapped copy per passkey (P3)
+
+- **Owner (14 December 2026):** "go, start P3 on the FX machine"; the design guide's "Web client first" (passkeys
+  with the WebAuthn PRF feature open the spaces; the server never holds the unlocking secret).
+- **What:** each user's space key is 32 random bytes made in the browser. For every passkey the browser derives a
+  wrapping key with HKDF-SHA-256 from that passkey's PRF output (salt: the credential id; info
+  `flyp/space-key-wrap/v1`) and stores only the AES-256-GCM-wrapped copy (random IV; additional data
+  `flyp/space-key/v1`; version 1) on the server. One random PRF salt per user, sent in the passkey options; py_webauthn
+  3.0.1 has no extensions parameter, so our code adds `extensions.prf` to its options. The browser removes `prf` from
+  every passkey response; the API refuses any response that still contains it, before checking or storing anything.
+  A copy is stored only for a passkey the session has just used, and is never replaced. A space counts as set up
+  with at least 2 copies (setting `min_passkeys`, 1 to 5).
+- **Why:** each passkey yields a different PRF secret, so the key must be wrapped once per passkey; two passkeys so
+  that losing one does not lose the space. Binding the wrapping key to the credential id keeps copies from being
+  swapped between passkeys. Never replacing a copy stops a session (or an attacker holding one) from locking the
+  user out.
+- **Alternatives considered:** one wrapping key from a single passkey (loses the space with that passkey); WebCrypto
+  `wrapKey` with AES-KW (no IV, but no authenticated additional data and the space key would need to be a
+  `CryptoKey` first; AES-GCM keeps one primitive for wrapping and, later, for data); a library for WebAuthn in the
+  browser (SimpleWebAuthn browser): the browser's own API is enough and adds no dependency.
+- **Tools:** FastAPI 0.168.0 with py_webauthn 3.0.1, SQLAlchemy 2.1 with asyncpg and Alembic, on the shared
+  PostgreSQL; SvelteKit 3.5.2 (Svelte 5.61.0) built as a static single-page app and served by the API itself (one
+  origin, one container, no separate web server). As recommended by the web-client tool check of 14 December 2026;
+  alternatives on record there: Fastify with SimpleWebAuthn, Next.js.
+- **Advisories checked (14 December 2026, OSV):** none open for the pinned versions of fastapi, starlette, pydantic,
+  webauthn, cryptography, cbor2, sqlalchemy, asyncpg, alembic, uvicorn, @sveltejs/kit, svelte, vite.
+- **Where (SOP, guide):** `docs/guides/sign-in-and-locked-spaces.md`.
+
 ## 2026-12-05
 
 ### Open-source tracking, manual steps and tool choices (P4)

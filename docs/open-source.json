@@ -5,34 +5,54 @@
       "name": "actions/checkout",
       "repo": "https://github.com/actions/checkout",
       "licence": "MIT",
-      "used_in": ["pull request checks", "upstream watch"],
+      "used_in": [
+        "pull request checks",
+        "upstream watch",
+        "module tests"
+      ],
       "status": "adopted",
-      "watch": ["actions-checkout"],
+      "watch": [
+        "actions-checkout"
+      ],
       "note": "No advisories shown on 5 December 2026"
     },
     {
       "name": "actions/setup-python",
       "repo": "https://github.com/actions/setup-python",
       "licence": "MIT",
-      "used_in": ["pull request checks", "upstream watch"],
+      "used_in": [
+        "pull request checks",
+        "upstream watch",
+        "module tests"
+      ],
       "status": "adopted",
-      "watch": ["actions-setup-python"],
+      "watch": [
+        "actions-setup-python"
+      ],
       "note": "No advisories shown on 5 December 2026"
     },
     {
       "name": "CPython",
       "repo": "https://github.com/python/cpython",
       "licence": "PSF-2.0",
-      "used_in": ["repository tools"],
+      "used_in": [
+        "repository tools"
+      ],
       "status": "adopted",
-      "watch": ["cpython"],
+      "watch": [
+        "cpython"
+      ],
       "note": "3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026: not affected, our tools keep no cookies. 3.15 not taken up yet"
     },
     {
       "name": "ERPNext integrations (the maintainers' own)",
       "repo": "https://github.com/rdavuluri44/erpnext_drive_integrations",
       "licence": "AGPL-3.0-or-later",
-      "used_in": ["tools", "tests", "branding"],
+      "used_in": [
+        "tools",
+        "tests",
+        "branding"
+      ],
       "status": "borrowed",
       "not_watched": "our own code, copied once"
     },
@@ -40,9 +60,210 @@
       "name": "Forgejo",
       "repo": "https://codeberg.org/forgejo/forgejo",
       "licence": "to verify",
-      "used_in": ["P4"],
+      "used_in": [
+        "P4"
+      ],
       "status": "evaluating",
       "note": "Recorded as the alternative for code hosting and checks; not examined"
+    },
+    {
+      "name": "FastAPI",
+      "repo": "https://github.com/fastapi/fastapi",
+      "licence": "MIT",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "watch": [
+        "fastapi"
+      ],
+      "note": "0.168.0. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "py_webauthn",
+      "repo": "https://github.com/duo-labs/py_webauthn",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "watch": [
+        "py-webauthn"
+      ],
+      "note": "3.0.1. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version. Has no extensions parameter: our code adds the PRF input to its options"
+    },
+    {
+      "name": "Starlette",
+      "repo": "https://github.com/Kludex/starlette",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Comes with FastAPI and is pinned with it; FastAPI is watched",
+      "note": "1.10.0. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "Pydantic",
+      "repo": "https://github.com/pydantic/pydantic",
+      "licence": "MIT",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Comes with FastAPI and is pinned with it; FastAPI is watched",
+      "note": "2.14.4. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "Uvicorn",
+      "repo": "https://github.com/Kludex/uvicorn",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "watch": [
+        "uvicorn"
+      ],
+      "note": "0.57.0. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "SQLAlchemy",
+      "repo": "https://github.com/sqlalchemy/sqlalchemy",
+      "licence": "MIT",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Its release tags are not in a form tools/upstream_watch.py reads yet; pinned in the lock file and checked with OSV / npm audit when changed (P3)",
+      "note": "2.1.10. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "Alembic",
+      "repo": "https://github.com/sqlalchemy/alembic",
+      "licence": "MIT",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Its release tags are not in a form tools/upstream_watch.py reads yet; pinned in the lock file and checked with OSV / npm audit when changed (P3)",
+      "note": "1.20.1. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "asyncpg",
+      "repo": "https://github.com/MagicStack/asyncpg",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "watch": [
+        "asyncpg"
+      ],
+      "note": "0.32.0. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "cryptography (pyca)",
+      "repo": "https://github.com/pyca/cryptography",
+      "licence": "Apache-2.0 OR BSD-3-Clause",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Comes with py_webauthn and is pinned with it; py_webauthn is watched",
+      "note": "51.0.1. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "cbor2",
+      "repo": "https://github.com/agronholm/cbor2",
+      "licence": "MIT",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Comes with py_webauthn and is pinned with it; py_webauthn is watched",
+      "note": "6.3.0. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "SvelteKit",
+      "repo": "https://github.com/sveltejs/kit",
+      "licence": "MIT",
+      "used_in": [
+        "modules/web"
+      ],
+      "status": "adopted",
+      "not_watched": "Its release tags are not in a form tools/upstream_watch.py reads yet; pinned in the lock file and checked with OSV / npm audit when changed (P3)",
+      "note": "@sveltejs/kit 3.5.2, @sveltejs/adapter-static 4.0.1, @sveltejs/vite-plugin-svelte 7.3.3. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version. Built as a static single-page app"
+    },
+    {
+      "name": "Svelte",
+      "repo": "https://github.com/sveltejs/svelte",
+      "licence": "MIT",
+      "used_in": [
+        "modules/web"
+      ],
+      "status": "adopted",
+      "not_watched": "Its release tags are not in a form tools/upstream_watch.py reads yet; pinned in the lock file and checked with OSV / npm audit when changed (P3)",
+      "note": "5.61.0. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "Vite",
+      "repo": "https://github.com/vitejs/vite",
+      "licence": "MIT",
+      "used_in": [
+        "modules/web"
+      ],
+      "status": "adopted",
+      "watch": [
+        "vite"
+      ],
+      "note": "8.4.3 (build only). Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "Vitest",
+      "repo": "https://github.com/vitest-dev/vitest",
+      "licence": "MIT",
+      "used_in": [
+        "modules/web"
+      ],
+      "status": "adopted",
+      "not_watched": "Test tool only, not shipped; pinned in the lock file",
+      "note": "5.1.2 (tests only). Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "TypeScript",
+      "repo": "https://github.com/microsoft/TypeScript",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "modules/web"
+      ],
+      "status": "adopted",
+      "not_watched": "Build tool only, not shipped; pinned in the lock file",
+      "note": "6.0.3 (build only). Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "pytest",
+      "repo": "https://github.com/pytest-dev/pytest",
+      "licence": "MIT",
+      "used_in": [
+        "modules/flyp-api"
+      ],
+      "status": "adopted",
+      "not_watched": "Test tool only, not shipped",
+      "note": "9.2.0 (tests only). Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+    },
+    {
+      "name": "actions/setup-node",
+      "repo": "https://github.com/actions/setup-node",
+      "licence": "MIT",
+      "used_in": [
+        "module tests"
+      ],
+      "status": "adopted",
+      "watch": [
+        "actions-setup-node"
+      ],
+      "note": "v7.2.0, pinned by commit. No advisories shown on 14 December 2026"
     }
   ]
 }
