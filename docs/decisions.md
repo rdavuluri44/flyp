@@ -25,6 +25,8 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 - **Set aside:** end-to-end encryption with all work in the apps; ordinary VM slices for friends; onion routing; a
   rented server that stores mail; Immich for now; a cloud AI key for photos; Nextcloud Deck; any way back other than
   the key-trustees.
+- **Web client first** (owner, 14 December 2026, later the same day): the phone apps come later; in the browser,
+  passkeys open the locked spaces through the WebAuthn PRF feature.
 - **Not decided yet:** each tool's check, the finance trial between Sure and Firefly III with Ghostfolio, and the
   memory per locked space (P6).
 - **Where (SOP, guide):** `docs/guides/flyp-design.md`.

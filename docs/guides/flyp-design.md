@@ -78,6 +78,18 @@ Nothing is built yet. The checklist is written by the pull requests that build e
 4. Flyp's own sharing layer carries shares between the separate app copies; files and photos use Nextcloud's own
    sharing between servers. Only a space's owner grants access; the admin cannot.
 
+### Web client first
+
+The web client is built first and the phone apps later (owner, 14 December 2026). Until the phone apps exist:
+
+1. A user signs in with a passkey in the browser (the computer's or phone's passkey store, or a hardware key).
+2. The space key is kept on the server, locked by a secret only the user's passkey can produce (the WebAuthn PRF
+   feature); touching the passkey unlocks the space key in the browser and the space opens. The server never holds
+   the unlocking secret.
+3. After a server restart, spaces stay closed until each user next signs in on the web.
+4. The duress lock is a duress PIN at web sign-in.
+5. When the phone apps come, they hold the key as described below, and the passkey stays the web's way in.
+
 ### Signing in
 
 1. **authentik** is the single front door for every app.
@@ -227,6 +239,7 @@ lands in the right threads and spaces from the first day.
 | Finance is the main selling point, with the scope above | owner, 14 December 2026 |
 | Telegram-style cache on the phone | owner, 14 December 2026 |
 | Android builds with and without Google; iPhone after the other project's iPhone app | owner, 14 December 2026 |
+| Web client first, phone apps later; in the browser, passkeys open the spaces (WebAuthn PRF) | owner, 14 December 2026 |
 
 **Considered and set aside (13 and 14 December 2026):**
 
