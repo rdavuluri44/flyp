@@ -7,6 +7,7 @@ import pytest
 from conftest import wrap
 
 from flyp_api import logs
+from flyp_api.security import b64url
 
 
 def test_unknown_fields_are_refused():
@@ -33,3 +34,4 @@ def test_a_full_flow_logs_no_secrets(browser, passkey):
     assert any(x['event'] == 'user_registered' for x in lines)
     text = '\n'.join(records)
     assert 'asha' not in text and '493817' not in text and prf.hex() not in text
+    assert b64url(passkey.credential_id) not in text and '/api/space/wrapped-keys/{credential_id}' in text

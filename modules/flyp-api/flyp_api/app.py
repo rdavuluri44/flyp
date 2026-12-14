@@ -104,7 +104,8 @@ def create_app(config: Config | None = None, clock: Callable[[], dt.datetime] = 
 
     @app.exception_handler(Refusal)
     async def refused(request: Request, exc: Refusal) -> JSONResponse:
-        logs.event('refused', code=exc.code, path=request.url.path, status=exc.status)
+        route = request.scope.get('route')
+        logs.event('refused', code=exc.code, path=getattr(route, 'path', 'unmatched'), status=exc.status)
         return JSONResponse({'error': exc.code}, status_code=exc.status)
 
     @app.middleware('http')
@@ -124,7 +125,10 @@ def create_app(config: Config | None = None, clock: Callable[[], dt.datetime] = 
         if request.url.path.startswith('/api/'):
             response.headers['Cache-Control'] = 'no-store'
             if request.url.path != '/api/health':
-                logs.event('request', method=request.method, path=request.url.path, status=response.status_code,
+                # The route's pattern, not the path: paths can carry passkey ids.
+                route = request.scope.get('route')
+                logs.event('request', method=request.method, path=getattr(route, 'path', 'unmatched'),
+                           status=response.status_code,
                            ms=int((time.monotonic() - started) * 1000))
         return response
 

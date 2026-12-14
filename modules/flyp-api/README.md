@@ -90,7 +90,8 @@ Test system: `deployment/web/deploy.sh` (see `deployment/web/README.md`).
 ## Logs
 
 One JSON object per line on standard output: time, level, event and a fixed list of fields (user id, session id,
-reason, code, status, path, method, count, kind, duration). Request bodies, names, tokens, PINs, salts and keys are
+reason, code, status, the route pattern (never the path itself, which can carry a passkey id), method, count, kind,
+duration). Request bodies, names, tokens, PINs, salts and keys are
 never logged; `flyp_api/logs.py` refuses any other field. A duress lock is logged as `space_closed` without a
 reason, the same as any other closing.
 
