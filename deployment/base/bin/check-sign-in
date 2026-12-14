@@ -129,7 +129,9 @@ u.groups.add(Group.objects.get(name="Flyp family"))
 from authentik.stages.invitation.models import Invitation
 from authentik.flows.models import Flow
 Invitation.objects.filter(name="p3-check").delete()
-Invitation.objects.create(name="p3-check", single_use=True, flow=Flow.objects.get(slug="flyp-enrolment"))
+from authentik.core.models import User
+Invitation.objects.create(name="p3-check", single_use=True, flow=Flow.objects.get(slug="flyp-enrolment"),
+                          created_by=User.objects.get(username="akadmin"))
 ''')
     token = shell_value('from authentik.stages.invitation.models import Invitation\n'
                         'print("VALUE", Invitation.objects.get(name="p3-check").invite_uuid.hex)\n')
