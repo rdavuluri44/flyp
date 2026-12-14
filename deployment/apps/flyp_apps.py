@@ -296,7 +296,9 @@ def front_rules(spaces, domain, home_network, flyp_network, pipe_host=''):
         ipaddress.ip_network(value, strict=False)
     networks = "(is_ip_in_cidr(remote_ip, '%s') || is_ip_in_cidr(remote_ip, '%s'))" % (home_network, flyp_network)
     known = ' || '.join(space_address_condition(s, domain) for s in sorted(spaces)) or 'false'
-    relaying = {'match': {}, 'else': '%s && (%s)' % (networks, known)}
+    # A sender address of the Flyp domain is accepted only from a space, so the spaces can trust it (space_spam_rule).
+    own_sender = "(is_ip_in_cidr(remote_ip, '%s') || sender_domain != '%s')" % (flyp_network, domain)
+    relaying = {'match': {}, 'else': '%s && (%s) && %s' % (networks, known, own_sender)}
     route = {'match': {str(i): {'if': space_address_condition(s, domain), 'then': "'space-%s'" % s}
                        for i, s in enumerate(sorted(spaces))},
              'else': "'pipe'" if pipe_host else "'nowhere'"}
@@ -319,6 +321,16 @@ def front_rules(spaces, domain, home_network, flyp_network, pipe_host=''):
 def space_mail_route(space, domain):
     """A space keeps its own mail and hands everything else to the front."""
     return {'match': {'0': {'if': space_address_condition(space, domain), 'then': "'local'"}}, 'else': "'front'"}
+
+
+def space_spam_rule(domain, flyp_network):
+    """A space files mail from another Flyp space without its spam filter: it comes through the front, which accepts
+    a Flyp sender only from a space (front_rules), so SPF and DMARC, which fail for the internal addresses, are not
+    a sign of spam there. All other mail is filtered as Stalwart's default does."""
+    ipaddress.ip_network(flyp_network, strict=False)
+    return {'match': {'0': {'if': "is_ip_in_cidr(remote_ip, '%s') && sender_domain == '%s'" % (flyp_network, domain),
+                            'then': 'false'}},
+            'else': 'is_empty(authenticated_as)'}
 
 
 FRONT_ROUTE = {'@type': 'Relay', 'name': 'front', 'description': 'The mail front', 'host': 'flyp-mail-front',
@@ -470,6 +482,16 @@ def configure_space_mail(values, space, client, with_signin):
     if domain not in domains:
         made = client.call('x:Domain/set', {'create': {'d': {'name': domain, 'enable': True}}})
         domains[domain] = made['created']['d']['id']
+    # Split delivery: the domain is shared by every space, so an address of it that is not this space's mailbox is
+    # not refused here ("mailbox does not exist", seen on the test system) but passed on by the route to the front.
+    row = next(r for r in client.get('Domain') if r['name'] == domain)
+    if row.get('allowRelaying') is not True:
+        client.call('x:Domain/set', {'update': {row['id']: {'allowRelaying': True}}})
+        restart_needed = True
+    spam = space_spam_rule(domain, network_subnet())
+    if client.get('MtaStageData', ['singleton'])[0].get('enableSpamFilter') != spam:
+        client.singleton('MtaStageData', {'enableSpamFilter': spam})
+        restart_needed = True
     accounts = {row['name'] for row in client.get('Account') if row.get('domainId') == domains[domain]}
     if space not in accounts:
         client.call('x:Account/set', {'create': {'a': {'@type': 'User', 'name': space, 'domainId': domains[domain],
@@ -497,6 +519,92 @@ def configure_space_mail(values, space, client, with_signin):
     if restart_needed:
         restart(container, client)
     return {'address': '%s@%s' % (space, domain), 'signin': signin}
+
+
+MAIL_CAPS = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission']
+
+
+class Jmap:
+    """A person's JMAP session (mail and submission), as people's apps use it."""
+
+    def __init__(self, url, login, password):
+        self.url = url.rstrip('/')
+        self.auth = 'Basic ' + base64.b64encode(('%s:%s' % (login, password)).encode()).decode()
+        request = urllib.request.Request(self.url + '/jmap/session', headers={'Authorization': self.auth})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            session = json.load(response)
+        self.account = session['primaryAccounts']['urn:ietf:params:jmap:mail']
+
+    def call(self, *calls):
+        body = json.dumps({'using': MAIL_CAPS, 'methodCalls': [[m, dict(a, accountId=self.account), str(i)]
+                                                               for i, (m, a) in enumerate(calls)]}).encode()
+        request = urllib.request.Request(self.url + '/jmap', data=body,
+                                         headers={'Authorization': self.auth, 'Content-Type': 'application/json'})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = response.read()
+        if data[:2] == b'\x1f\x8b':
+            data = gzip.decompress(data)
+        answers = json.loads(data)['methodResponses']
+        for name, result, _ in answers:
+            if name == 'error' or result.get('notCreated') or result.get('notUpdated'):
+                raise JmapError(name, result)
+        return [result for _, result, _ in answers]
+
+    def mailboxes(self):
+        return {row.get('role'): row['id'] for row in self.call(('Mailbox/get', {}))[0]['list'] if row.get('role')}
+
+
+def temporary_login(values, space):
+    """An app password for the space's mailbox, made by the recovery administrator for a mail check and removed
+    by the caller (people themselves have no password: they sign in through authentik)."""
+    admin = Stalwart('http://%s:8080' % container_ip('flyp-space-%s-stalwart' % space),
+                     'admin:' + secret(values, 'spaces/%s/stalwart-admin' % space))
+    account = next(r for r in admin.get('Account') if r.get('name') == space)
+    made = admin.call('x:AppPassword/set', {'accountId': account['id'], 'create': {'t': {
+        'description': 'Flyp mail check (removed at once)'}}})['created']['t']
+    return admin, account['id'], made
+
+
+def mail_check(values, sender, recipient, seconds=90):
+    """Send from one space to another through JMAP submission, as a person's app does, and find the message in
+    the recipient's Inbox (not Junk). Returns what was seen; raises when it did not arrive."""
+    domain = values['FLYP_MAIL_DOMAIN']
+    token = 'flyp-mail-check-' + _secrets.token_hex(6)
+    logins = []
+    try:
+        for space in (sender, recipient):
+            logins.append((space,) + temporary_login(values, space))
+        def session(space, made):
+            return Jmap('http://%s:8080' % container_ip('flyp-space-%s-stalwart' % space),
+                        '%s@%s' % (space, domain), made['secret'])
+        out, into = session(sender, logins[0][3]), session(recipient, logins[1][3])
+        boxes = out.mailboxes()
+        identity = out.call(('Identity/get', {}))[0]['list'][0]['id']
+        email = out.call(('Email/set', {'create': {'m': {
+            'mailboxIds': {boxes['drafts']: True}, 'keywords': {'$draft': True, '$seen': True},
+            'from': [{'email': '%s@%s' % (sender, domain)}], 'to': [{'email': '%s@%s' % (recipient, domain)}],
+            'subject': token, 'textBody': [{'partId': 'b', 'type': 'text/plain'}],
+            'bodyValues': {'b': {'value': 'A mail check between two Flyp spaces.'}}}}}))[0]['created']['m']['id']
+        out.call(('EmailSubmission/set', {'create': {'s': {'identityId': identity, 'emailId': email}},
+                                          'onSuccessUpdateEmail': {'#s': {'mailboxIds/%s' % boxes['drafts']: None,
+                                                                         'mailboxIds/%s' % boxes['sent']: True,
+                                                                         'keywords/$draft': None}}}))
+        targets = into.mailboxes()
+        for _ in range(seconds):
+            found = into.call(('Email/query', {'filter': {'subject': token}}))[0]['ids']
+            if found:
+                boxes_in = into.call(('Email/get', {'ids': found, 'properties': ['mailboxIds']}))[0]['list'][0]['mailboxIds']
+                where = 'inbox' if targets.get('inbox') in boxes_in else 'junk' if targets.get('junk') in boxes_in else 'other'
+                into.call(('Email/set', {'destroy': found}))
+                out.call(('Email/set', {'destroy': [email]}))
+                if where != 'inbox':
+                    raise RuntimeError('the check message arrived in %s, not the Inbox' % where)
+                return {'from': sender, 'to': recipient, 'delivered_to': where}
+            time.sleep(1)
+        raise RuntimeError('the check message did not arrive within %d s' % seconds)
+    finally:
+        for space, admin, account_id, made in logins:
+            admin.call('x:AppPassword/set', {'accountId': account_id, 'destroy': [made['id']]})
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1108,7 +1216,8 @@ def main(argv=None):
     space.add_argument('--owner', action='append', help='authentik user name (repeat for a family space)')
     space.add_argument('--kind', choices=['user', 'family'], default='user')
     mail = sub.add_parser('mail')
-    mail.add_argument('action', choices=['sync'])
+    mail.add_argument('action', choices=['sync', 'check'])
+    mail.add_argument('spaces', nargs='*', help='check: the sending and the receiving space')
     auth = sub.add_parser('authentik')
     auth.add_argument('action', choices=['clients', 'list'])
     sub.add_parser('measure')
@@ -1142,7 +1251,13 @@ def main(argv=None):
         else:
             print(json.dumps(space_configure(values, validate_space_name(args.name)), indent=1))
     elif args.command == 'mail':
-        print(json.dumps(shared_up(values, 'mail-front'), indent=1))
+        if args.action == 'check':
+            if len(args.spaces) != 2:
+                print('mail check needs the sending and the receiving space', file=sys.stderr)
+                return 2
+            print(json.dumps(mail_check(values, *[validate_space_name(s) for s in args.spaces])))
+        else:
+            print(json.dumps(shared_up(values, 'mail-front'), indent=1))
     elif args.command == 'authentik':
         spaces = spaces_on_server(values)
         if args.action == 'list':

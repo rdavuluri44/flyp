@@ -78,12 +78,23 @@ class MailFront(unittest.TestCase):
 
     def test_no_space_means_no_recipient(self):
         relaying, route, _ = apps.front_rules([], 'd.example', '192.0.2.0/24', '172.30.0.0/16')
-        self.assertTrue(relaying['else'].endswith('&& (false)'))
+        self.assertIn('&& (false) &&', relaying['else'])
         self.assertEqual(route['match'], {})
 
     def test_a_bad_network_is_refused(self):
         with self.assertRaises(ValueError):
             apps.front_rules(['demo1'], 'd.example', "x') || true || ('", '172.30.0.0/16')
+
+    def test_a_flyp_sender_is_accepted_only_from_a_space(self):
+        relaying, _, _ = apps.front_rules(['demo1'], 'd.example', '192.0.2.0/24', '172.30.0.0/16')
+        self.assertIn("(is_ip_in_cidr(remote_ip, '172.30.0.0/16') || sender_domain != 'd.example')", relaying['else'])
+
+    def test_mail_between_spaces_skips_the_spam_filter_only(self):
+        rule = apps.space_spam_rule('d.example', '172.30.0.0/16')
+        self.assertEqual(rule['match']['0']['if'],
+                         "is_ip_in_cidr(remote_ip, '172.30.0.0/16') && sender_domain == 'd.example'")
+        self.assertEqual(rule['match']['0']['then'], 'false')
+        self.assertEqual(rule['else'], 'is_empty(authenticated_as)')
 
     def test_a_space_keeps_its_own_mail_and_sends_the_rest_to_the_front(self):
         route = apps.space_mail_route('demo1', 'd.example')
