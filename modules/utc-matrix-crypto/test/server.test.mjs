@@ -32,7 +32,8 @@ test('send and join for the API, with the internal secret only', async () => {
     assert.deepEqual(await call('/v1/spaces/home/send', { room_id: '!a:x', text: 'hi', reply_to: '$1' }), [200, { event_id: '$new' }]);
     assert.deepEqual(home.sent, [['!a:x', 'hi', '$1']]);
     assert.deepEqual(await call('/v1/spaces/home/join', { room_id: '!b:x' }), [200, {}]);
-    assert.deepEqual(home.joined, ['!b:x']);
+    assert.deepEqual(await call('/v1/spaces/home/join', { room_id: '!oIMk6YMrbiWOvqHNAlE1xQZk1paGHD4F4O8yFUGElUc' }), [200, {}]); // room version 12
+    assert.deepEqual(home.joined, ['!b:x', '!oIMk6YMrbiWOvqHNAlE1xQZk1paGHD4F4O8yFUGElUc']);
     assert.deepEqual(await call('/v1/spaces/home/send', { room_id: '!a:x', text: 'hi' }, {}), [401, { error: 'utc_crypto_refused' }]);
     assert.deepEqual(await call('/v1/spaces/home/send', { room_id: '!a:x', text: 'hi' }, { authorization: 'Bearer nope' }),
       [401, { error: 'utc_crypto_refused' }]);

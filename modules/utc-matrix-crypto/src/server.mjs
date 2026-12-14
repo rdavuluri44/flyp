@@ -11,7 +11,7 @@ import { errorKind, event } from './log.mjs';
 
 const MAX_BODY = 512 * 1024;
 const MAX_TEXT = 100000; // the API's longest reply setting (utc_reply_max_chars) can be at most this
-const ROOM_ID = /^![^:\s]+:\S+$/;
+const ROOM_ID = /^![^\s/]+$/; // room version 12 ids have no server part (!<hash>)
 const EVENT_ID = /^\$\S+$/;
 
 function same(a, b) {
