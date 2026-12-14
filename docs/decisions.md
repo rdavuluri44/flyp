@@ -3,26 +3,30 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
-## 2026-12-14
+## 2026-12-15
 
-### Flyp's design: a private, contact-centric stack in three stages (P6, P7, P8)
+### Flyp's design: locked spaces, Unified Threaded Communication and finance first (P6, P7, P8)
 
-- **Owner (14 December 2026):** "record all this, so its settled now", after a design discussion on 13 and 14
-  December 2026.
-- **What:** every form of communication comes to one thread by contact and by subject, threaded on the server, with
-  thin Android and iPhone apps; a Flyp address, one's own domain or self-hosting; no limits on who interacts with
-  whom; projects with Vikunja; cross-domain Matrix chat without a phone number; a duress lock with key-trustees and
-  at least two ways back after a lost phone; no onion routing, users on the private network.
-- **Three stages:** (1) one family with plain accounts on the maintainer's own hardware; (2) friends invited to try,
-  on an in-house server with memory encryption and a TPM inside the processor, running Flyp as a sealed appliance
-  the admin cannot read; (3) a sealed cloud VM (AMD SEV-SNP) at AWS or Azure before Flyp goes public.
+- **Owner (15 December 2026):** "discussion finished, record it", after a design discussion from 13 to 15 December
+  2026.
+- **What:** every form of communication in one thread by contact and subject (Unified Threaded Communication),
+  done on the server, with thin apps for de-Googled Android, Google Play Android and iPhone; each user's data in
+  their own locked space, opened only by the key on their phone or tablet; one family space per family, with
+  partial shares and full delegation between members; sign-in through authentik with the app's own key and no
+  passwords; a duress lock; recovery only through 4 key-trustees (3 of 4, one of them more trusted, within 5 hours,
+  to one of 2 recovery addresses); a legacy contact after death with a 60-day wait; children with guardians;
+  finance as the main selling point; a Telegram-style cache on the phone.
+- **Where it runs:** one family now on the maintainer's own machine, data disks encrypted and unlocking
+  automatically at home, a rented server only as a pipe for mail and federation; friends later on an in-house
+  sealed server with memory encryption (P7); the public on a sealed cloud VM (P8).
 - **Why:** server-side threading, document reading, photo sorting and office editing need a server that reads the
-  data; such a server is private only if its admin and its hosting company are kept out by the hardware, which
-  ordinary hypervisors cannot do. Family members trust the admin; friends and the public need the sealed stages.
-- **Set aside:** end-to-end encryption of every account with all work in the apps (it loses the server features the
-  owner wants and makes the apps heavy); ordinary VM slices per friend (no protection from the admin); onion
-  routing.
-- **Not decided yet:** the thread store and the tool for each job (P6).
+  data; per-user keys keep a closed space unreadable, and sealed hardware keeps the admin and the hosting company
+  out of an open one. Family members trust the admin until then.
+- **Set aside:** end-to-end encryption with all work in the apps; ordinary VM slices for friends; onion routing; a
+  rented server that stores mail; Immich for now; a cloud AI key for photos; Nextcloud Deck; any way back other than
+  the key-trustees.
+- **Not decided yet:** each tool's check, the finance trial between Sure and Firefly III with Ghostfolio, and the
+  memory per locked space (P6).
 - **Where (SOP, guide):** `docs/guides/flyp-design.md`.
 
 ## 2026-12-05

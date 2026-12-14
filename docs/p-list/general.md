@@ -57,19 +57,18 @@ to be enlarged to about 8 GB, and TrueNAS holds production's backups. Nothing ch
 
 **App:** general · **Also touches:** P3, P5 · **State:** open
 
-**Why:** the owner set out what Flyp is for and settled the design and its three stages (13 and 14 December 2026).
-**What:** the design guide `docs/guides/flyp-design.md` and the choices for stage 1: one family on one server,
-plain accounts, the server doing the work (universal threads by contact and subject, sorting attachments into
-photos and documents, tasks and payments picked out of messages), thin Android and iPhone apps, duress lock with
-key-trustees, at least two ways back after a lost phone. Then the tool checks for each job and the plan of what is
-built first.
-**Tested by:** each tool candidate tried on the test system with real files before it is chosen; the design guide
-reviewed by the owner.
+**Why:** the owner set out what Flyp is for and settled the design (13 to 15 December 2026).
+**What:** the design guide `docs/guides/flyp-design.md` and the first build for one family on the owner's
+machine: locked per-user spaces, a family space, sign-in, Unified Threaded Communication, finance as the main
+selling point, duress lock, key-trustee recovery and legacy, thin Android and iPhone apps. Build order: the
+production machine and test VM; the base (sign-in, database, mail, chat, files, backups, monitoring); UTC; finance;
+the rest. Each tool goes through "Choosing a tool" first.
+**Tested by:** each tool tried on the test system with real data before it is chosen (finance: Sure against Firefly
+III with Ghostfolio, with real Indian statements); memory per locked space measured on the test system; each part's
+own tests when built.
 **Depends on:** P5 for the test system and the production machine.
-**Status:** design recorded 14 December 2026. Open: the thread store (Stalwart JMAP proposed); photos (Immich or
-Nextcloud Memories), finance (Firefly III or Actual Budget), notes and tasks; disk encryption for stage 1; how the
-iPhone app is built (a Mac or a cloud build service, an Apple developer account).
-
+**Status:** design recorded 15 December 2026. Production machine install started the same day (owner's "give me
+that ubuntu key").
 ### P7 — Stage 2: an own server with memory encryption, friends invited to try
 
 **App:** general · **Also touches:** P6 · **State:** parked
