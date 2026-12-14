@@ -219,15 +219,22 @@ def main() -> None:
             step("'Not junk' on the family mail accepts family: the mail moves to its thread",
                  out['folder'] == 'inbox' and out['person']['state'] == 'known')
             fam = request_from(family.address, where=('contacts',))
-        invite = wait_for('the chat invitation from demo2 waits in Requests', lambda: request_from('demo2'))
-        step('the chat invitation from demo2 waits in Requests', invite['last']['kind'] == 'invite')
-
-        # Accept demo2: the device joins the room; demo2's next message goes straight to the thread.
-        browser.post(f"utc/demo1/people/{invite['person']['id']}/accept")
+        def demo2_card():
+            found = request_from('demo2', where=('requests', 'contacts'))
+            return found if found and (found['last']['kind'] == 'invite' or found['person']['state'] == 'known') \
+                else None
+        invite = wait_for('demo2 is in the index', demo2_card)
+        if invite['person']['state'] != 'known':
+            step('the chat invitation from demo2 (unknown) waits in Requests', invite['last']['kind'] == 'invite')
+            # Accept demo2: the device joins the room; demo2's next message goes straight to the thread.
+            browser.post(f"utc/demo1/people/{invite['person']['id']}/accept")
+            how = 'accepting demo2 joined the chat room'
+        else:
+            how = 'demo2 is known from an earlier run: the device joined the invitation by itself'
         wait_for('demo1 joined the room', lambda: any(
             e.get('type') == 'm.room.member' and e.get('state_key') == f'@demo1:{CHAT_SERVER}'
             and e['content'].get('membership') == 'join' for e in demo2.messages(room)))
-        step('accepting demo2 joined the chat room', True)
+        step(how, True)
         demo2.say(room, f'Pick-up at six {TAG}')
 
         def chat_thread():
