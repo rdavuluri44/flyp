@@ -22,7 +22,11 @@ Synapse, it:
 8. tasks from messages (fourth slice): the UTC's token works in demo1's Vikunja; a task made from the family mail
    and one from demo2's chat message land in "From messages" with the title, due date, a capped excerpt and a link
    back; asking again gives the same task (another one only when asked for); the thread shows the tasks, and shows
-   one done once it is marked done in Vikunja; bad titles, bad due dates and unknown items are refused.
+   one done once it is marked done in Vikunja; bad titles, bad due dates and unknown items are refused;
+9. task suggestions (fifth slice): a family mail with a request and a date, a bill mail and demo2's chat request each
+   carry a suggestion with the right due date (read in India's time zone); an OTP-style chat message carries none;
+   making a task from a suggestion makes it in Vikunja with the suggested title and due date and marks it made;
+   dismissing sticks, also after the mail is taken in again from the start.
 
 The Flyp API user `demo1` made for the check is removed again at the end (the name stays free for the person's real
 passkey). Prints one line per step, never a secret or a message's content beyond the test texts; exits 1 on the
@@ -32,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import datetime as dt
 import hashlib
 import os
 import smtplib
@@ -516,6 +521,83 @@ def main() -> None:
         step('a task from an item that is not in the space is refused (utc_not_found)',
              r.status_code == 404 and r.json()['error'] == 'utc_not_found')
 
+        # --- task suggestions (fifth slice)
+        ist = dt.timezone(dt.timedelta(hours=5, minutes=30))  # the spaces' time zone (default Asia/Kolkata)
+        due_ask = dt.datetime.now(ist).date() + dt.timedelta(days=10)
+        due_bill = dt.datetime.now(ist).date() + dt.timedelta(days=20)
+        ask, bill = f'Hall {TAG}', f'Water bill {TAG}'
+        family.send(demo1.address, ask, f'Hi, could you please book the community hall for the party by '
+                                        f'{due_ask:%d/%m/%Y}? We need forty chairs.')
+        family.send(demo1.address, bill, f'Your water bill of Rs 640 is due on {due_bill:%d-%m-%Y}. Pay before the due '
+                                         f'date to avoid a late fee.')
+        step('a mail with a request and a date, and a bill mail, sent family -> demo1', True)
+        family_person = fam['person']['id']
+
+        def family_item(title):
+            items = browser.get(f'utc/demo1/people/{family_person}/items')['items']
+            return next((i for i in items if i['title'] == title), None)
+
+        def in_thread(title):
+            it = wait_for(f'the mail "{title}" is in the index', lambda: family_item(title))
+            if it['folder'] == 'junk':  # on the test system mail between spaces is judged spam
+                it = browser.post(f"utc/demo1/items/{it['id']}/not-junk").json()
+            return it
+        ask_item, bill_item = in_thread(ask), in_thread(bill)
+        sug = ask_item['suggestion'] or {}
+        step(f"the request mail carries a suggestion: request, due {due_ask} ({sug.get('due')}), titled by the sentence "
+             f"that asks", sug.get('state') == 'suggested' and sug.get('kind') == 'request'
+             and sug.get('due') == due_ask.isoformat() and sug.get('title', '').startswith('Could you please book')
+             and {'kind': 'request', 'text': 'could you please book'} in sug.get('reason', []))
+        sug = bill_item['suggestion'] or {}
+        step(f"the bill mail carries a suggestion: bill, due {due_bill} ({sug.get('due')}), titled by its subject",
+             sug.get('state') == 'suggested' and sug.get('kind') == 'bill' and sug.get('due') == due_bill.isoformat()
+             and sug.get('title') == bill)
+        sent_day = dt.datetime.now(ist).date()
+        demo2.say(room, f'Can you pick up the cake from the bakery tomorrow? {TAG}')
+        otp = f'{int(TAG, 16) % 900000 + 100000}'
+        demo2.say(room, f'{otp} is your OTP for login. Do not share it with anyone. Valid till tomorrow. {TAG}')
+
+        def chat_items():
+            items = browser.get(f"utc/demo1/people/{invite['person']['id']}/items")['items']
+            cake = next((i for i in items if i['preview'].startswith('Can you pick up the cake') and TAG in i['preview']),
+                        None)
+            code = next((i for i in items if i['preview'].startswith(otp)), None)
+            return (cake, code) if cake and code else None
+        cake, code = wait_for("demo2's chat request and OTP message are in demo2's thread", chat_items)
+        sug = cake['suggestion'] or {}
+        tomorrow = sent_day + dt.timedelta(days=1)
+        step(f"demo2's chat request carries a suggestion due tomorrow ({tomorrow}; {sug.get('due')})",
+             sug.get('state') == 'suggested' and sug.get('due') == tomorrow.isoformat())
+        step('the OTP-style chat message carries no suggestion', code['suggestion'] is None)
+        listed = {i['id'] for i in browser.get('utc/demo1/suggestions')['items']}
+        step('"Suggested tasks" lists the three open suggestions', {ask_item['id'], bill_item['id'], cake['id']} <= listed
+             and code['id'] not in listed)
+        sug = ask_item['suggestion']
+        r = browser.post(f"utc/demo1/items/{ask_item['id']}/task", {'title': sug['title'], 'due': sug['due']})
+        made = r.json().get('task') or {}
+        step('Make on the suggestion makes the task with the suggested title and due date',
+             r.status_code == 200 and r.json()['created'] and made['title'] == sug['title']
+             and (made['due'] or '').startswith(due_ask.isoformat()))
+        seen = tester.get(f"/tasks/{made['id']}").json()
+        step("the task is in demo1's Vikunja with that due date", seen.get('title') == sug['title']
+             and str(seen.get('due_date', '')).startswith(due_ask.isoformat()))
+        after = family_item(ask)['suggestion']
+        step('the suggestion is marked made and linked to the task', after['state'] == 'made' and after['task_id'])
+        r = browser.post(f"utc/demo1/items/{ask_item['id']}/suggestion/dismiss")
+        step('dismissing a suggestion already made is refused (utc_suggestion_made)',
+             r.status_code == 409 and r.json()['error'] == 'utc_suggestion_made')
+        r = browser.post(f"utc/demo1/items/{cake['id']}/suggestion/dismiss")
+        again = browser.post(f"utc/demo1/items/{cake['id']}/suggestion/dismiss")
+        step('Dismiss on the chat suggestion: dismissed, and dismissing again changes nothing',
+             r.status_code == 200 and r.json()['suggestion']['state'] == 'dismissed' and again.status_code == 200)
+        browser.post(f"utc/demo1/items/{bill_item['id']}/suggestion/dismiss")
+        listed = {i['id'] for i in browser.get('utc/demo1/suggestions')['items']}
+        step('dismissed and made suggestions leave "Suggested tasks"',
+             not listed & {ask_item['id'], bill_item['id'], cake['id']})
+        r = browser.post(f"utc/demo1/items/{code['id']}/suggestion/dismiss")
+        step('dismissing on a message without a suggestion is refused (utc_suggestion_not_found)',
+             r.status_code == 404 and r.json()['error'] == 'utc_suggestion_not_found')
+
         # --- attachments as links (third slice)
         apps = SpaceApps('demo1')
         photo, document = png(f'flyp-e2e-{TAG}'), pdf(f'Flyp test document {TAG}')
@@ -563,6 +645,12 @@ def main() -> None:
         again = [n for n in apps.files_in(f'Photos/From messages/{month}') if n.startswith(f'beach-{TAG} (')]
         step('mail taken in again from the start: no new attachment, file or document (idempotent)',
              rows[0][0] == 2 and len(again) == 1 and apps.documents_with(document) == 1)
+        from flyp_api.models import UtcItem, UtcItemSuggestion
+        states = sorted(s for (s,) in db(lambda: select(UtcItemSuggestion.state).join(
+            UtcItem, UtcItem.id == UtcItemSuggestion.item_id).where(
+            UtcItem.space == 'demo1', UtcItem.title.in_([ask, bill]))))
+        step(f'the suggestions on the mails taken in again: one each, still made and dismissed ({states})',
+             states == ['dismissed', 'made'])
 
         chat_photo = png(f'flyp-e2e-chat-{TAG}')
         demo2.send_image(room, f'snap-{TAG}.png', chat_photo)
