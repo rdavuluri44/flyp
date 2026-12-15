@@ -18,7 +18,11 @@ Synapse, it:
    space, a query is refused when too short, and a word only in the family space is not found in demo1's;
 7. attachments (third slice): a photo and a PDF mailed from family land in demo1's Nextcloud (Photos) and Paperless,
    a photo sent in chat by demo2 lands in Nextcloud, each item keeps a link; taking the mail in again from the start
-   files nothing twice.
+   files nothing twice;
+8. tasks from messages (fourth slice): the UTC's token works in demo1's Vikunja; a task made from the family mail
+   and one from demo2's chat message land in "From messages" with the title, due date, a capped excerpt and a link
+   back; asking again gives the same task (another one only when asked for); the thread shows the tasks, and shows
+   one done once it is marked done in Vikunja; bad titles, bad due dates and unknown items are refused.
 
 The Flyp API user `demo1` made for the check is removed again at the end (the name stays free for the person's real
 passkey). Prints one line per step, never a secret or a message's content beyond the test texts; exits 1 on the
@@ -453,6 +457,64 @@ def main() -> None:
              and r.json()['error'] == 'utc_search_invalid')
         r = search('anything', 'demo2')
         step("a space that is not demo1's is refused (utc_unknown_space)", r.status_code == 404)
+
+        # --- tasks from messages (fourth slice)
+        vik = httpx.Client(base_url='http://flyp-space-demo1-vikunja:3456/api/v1', timeout=30,
+                           headers={'Authorization': 'Bearer ' + (RUN / 'demo1' / 'tasks').read_text().strip()})
+        tester = httpx.Client(base_url='http://flyp-space-demo1-vikunja:3456/api/v1', timeout=30, headers={
+            'Authorization': 'Bearer ' + (TEST / 'demo1-tasks-token').read_text().strip()})
+        r = vik.get('/projects', params={'per_page': 1})
+        step("the UTC's own Vikunja token works in demo1's Vikunja (an authenticated read)", r.status_code == 200)
+        r = browser.post(f"utc/demo1/items/{fam['last']['id']}/task")
+        mail_task = r.json().get('task') or {}
+        step('a task is made from the family mail, titled with its subject, linked to demo1\'s Vikunja',
+             r.status_code == 200 and r.json()['created'] and mail_task['title'] == trip
+             and mail_task['link'] == f"https://tasks-demo1.{DOMAIN}/tasks/{mail_task['id']}")
+        r = browser.post(f"utc/demo1/items/{fam['last']['id']}/task", {'title': 'Something else'})
+        step('the same mail again gives the same task (idempotent)', r.status_code == 200
+             and not r.json()['created'] and r.json()['task']['id'] == mail_task['id'])
+        seen = tester.get(f"/tasks/{mail_task['id']}").json()
+        text = seen.get('description') or ''
+        step('the task\'s description has a short excerpt and the link back, not the whole mail',
+             f"?utc=demo1&amp;item={fam['last']['id']}" in text and 'Train tickets for Friday' in text
+             and f'S{TAG}' not in text)
+        projects = vik.get('/projects', params={'s': 'From messages'}).json()
+        step('the task is in the project "From messages" of the UTC\'s account',
+             any(p['id'] == seen['project_id'] and p['title'] == 'From messages'
+                 and p['owner']['username'] == 'flyp-utc' for p in projects))
+        r = browser.post(f"utc/demo1/items/{chat_item['id']}/task", {'title': f'Pick-up {TAG}', 'due': '2026-12-31'})
+        chat_task = r.json().get('task') or {}
+        step("a task is made from demo2's chat message with its own title and a due date",
+             r.status_code == 200 and chat_task['title'] == f'Pick-up {TAG}'
+             and (chat_task['due'] or '').startswith('2026-12-31'))
+        r = browser.post(f"utc/demo1/items/{chat_item['id']}/task", {'again': True})
+        step('a second task from the same message only when asked for',
+             r.status_code == 200 and r.json()['created'] and r.json()['task']['id'] != chat_task['id'])
+        extra_id = r.json()['task']['id']
+
+        def chat_tasks():
+            items = browser.get(f"utc/demo1/people/{invite['person']['id']}/items")['items']
+            return next(i for i in items if i['id'] == chat_item['id'])['tasks']
+        shown = chat_tasks()
+        step("demo2's thread shows the message's tasks with title, due date and open",
+             [t['id'] for t in shown] == [chat_task['id'], extra_id] and shown[0]['title'] == f'Pick-up {TAG}'
+             and shown[0]['due'].startswith('2026-12-31') and not shown[0]['done'])
+        task = tester.get(f"/tasks/{chat_task['id']}").json()
+        task['done'] = True
+        r = tester.post(f"/tasks/{chat_task['id']}", json=task)
+        step('the task is marked done in Vikunja (through its API)', r.status_code == 200 and r.json()['done'])
+        wait_for('the thread shows the task done', lambda: next(
+            (t for t in chat_tasks() if t['id'] == chat_task['id'] and t['done']), None), 150)
+        step('the thread shows the task done (read again from Vikunja after the cache time)', True)
+        for body, code in (({'title': '   '}, 'utc_task_title_invalid'),
+                           ({'title': 'x' * 300}, 'utc_task_title_invalid'),
+                           ({'due': 'someday'}, 'utc_task_due_invalid')):
+            r = browser.post(f"utc/demo1/items/{chat_item['id']}/task", body)
+            step(f'a task with {list(body)[0]} {body[list(body)[0]][:10]!r} is refused ({code})',
+                 r.status_code == 400 and r.json()['error'] == code)
+        r = browser.post(f'utc/demo1/items/{uuid.uuid4()}/task')
+        step('a task from an item that is not in the space is refused (utc_not_found)',
+             r.status_code == 404 and r.json()['error'] == 'utc_not_found')
 
         # --- attachments as links (third slice)
         apps = SpaceApps('demo1')
