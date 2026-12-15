@@ -194,6 +194,7 @@ def test_known_sender_files_photo_to_nextcloud_and_pdf_to_paperless_once(home, a
 
 
 def test_same_document_already_in_paperless_is_linked_not_uploaded(home, alice):
+    # Filed earlier by an older Paperless (MD5 checksums): still found.
     home.docs.documents[7] = {'id': 7, 'checksum': hashlib.md5(PDF).hexdigest(), 'title': 'x', 'owner': 1}
     home.mail.contacts = ['friend@example.test']
     home.mail.deliver('friend@example.test', 'Friend', 'Again', 'Same ticket',
@@ -271,7 +272,7 @@ def test_chat_photo_and_encrypted_file_are_filed(home, alice):
     assert rows['IMG_1.png'].state == 'filed' and rows['IMG_1.png'].target == 'nextcloud'
     assert rows['contract.pdf'].state == 'filed' and rows['contract.pdf'].target == 'paperless'
     assert rows['contract.pdf'].source_ref == ''  # the file's key is not kept once it is filed
-    assert next(iter(home.docs.documents.values()))['checksum'] == hashlib.md5(PDF).hexdigest()
+    assert next(iter(home.docs.documents.values()))['checksum'] == hashlib.sha256(PDF).hexdigest()
     items = thread_items(alice, 'Bob')
     assert [i['preview'] for i in items if i['attachments']] == ['[image] IMG_1.png', '[file] contract.pdf']
     # The same events handed on again (a restart of the encryption worker): nothing new.

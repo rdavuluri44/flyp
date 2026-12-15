@@ -238,7 +238,7 @@ class SpaceApps:
 
     def documents_with(self, data: bytes) -> int:
         r = self.docs.get(f'http://flyp-space-{self.space}-paperless:8000/api/documents/',
-                          params={'checksum__iexact': hashlib.md5(data).hexdigest()})
+                          params={'checksum__iexact': hashlib.sha256(data).hexdigest()})  # 3.x
         r.raise_for_status()
         return r.json()['count']
 

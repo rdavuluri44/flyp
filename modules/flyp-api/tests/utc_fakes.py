@@ -242,20 +242,20 @@ class FakePaperless:
 
     def consume(self) -> None:
         for task_id, data, title in self.pending:
-            md5 = hashlib.md5(data).hexdigest()
-            if any(d['checksum'] == md5 for d in self.documents.values()):
+            sha = hashlib.sha256(data).hexdigest()  # Paperless 3.x
+            if any(d['checksum'] == sha for d in self.documents.values()):
                 self.tasks[task_id] = {'status': 'FAILURE', 'related_document': None, 'result': 'It is a duplicate'}
                 continue
             doc_id = len(self.documents) + 1
-            self.documents[doc_id] = {'id': doc_id, 'checksum': md5, 'title': title, 'owner': 1}
+            self.documents[doc_id] = {'id': doc_id, 'checksum': sha, 'title': title, 'owner': 1}
             self.tasks[task_id] = {'status': 'SUCCESS', 'related_document': str(doc_id), 'result': 'ok'}
         self.pending = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == '/api/documents/' and request.method == 'GET':
-            md5 = request.url.params['checksum__iexact']
-            found = [{'id': d['id']} for d in self.documents.values() if d['checksum'] == md5]
+            wanted = request.url.params['checksum__iexact']
+            found = [{'id': d['id']} for d in self.documents.values() if d['checksum'] == wanted]
             return httpx.Response(200, json={'count': len(found), 'results': found})
         if path == '/api/documents/post_document/':
             self.uploads += 1

@@ -273,6 +273,11 @@ class Nextcloud:
 
 
 # ---------------------------------------------------------------------------------------------------- Paperless
+def checksums(data: bytes) -> list[str]:
+    """Paperless's duplicate check: SHA-256 of the original (3.x), MD5 in 2.x."""
+    return [hashlib.sha256(data).hexdigest(), hashlib.md5(data).hexdigest()]  # noqa: S324 - not a security use
+
+
 def task_outcome(row: dict) -> tuple[str, str | None, str]:
     """Read a Paperless task in either shape: 2.x (`SUCCESS`, `related_document`, `result`) or 3.x (`success`,
     `related_document_ids`, `result_data.document_id`)."""
@@ -300,10 +305,14 @@ class Paperless:
             raise FilingError(f'paperless_http_{r.status_code}')
         return r.json()
 
-    async def by_checksum(self, md5: str) -> int | None:
-        found = await self._json('GET', '/api/documents/', params={'checksum__iexact': md5, 'fields': 'id'})
-        results = found.get('results') or []
-        return results[0]['id'] if results else None
+    async def by_checksum(self, sums: list[str]) -> int | None:
+        """A document whose original has one of these checksums (Paperless 3.x keeps SHA-256, 2.x MD5)."""
+        for checksum in sums:
+            found = await self._json('GET', '/api/documents/', params={'checksum__iexact': checksum, 'fields': 'id'})
+            results = found.get('results') or []
+            if results:
+                return results[0]['id']
+        return None
 
     async def upload(self, name: str, data: bytes, media_type: str) -> str:
         """Hand a document to Paperless; returns its task id (Paperless takes it in in the background)."""
@@ -365,14 +374,14 @@ class Filer:
         data = await self.fetch(item, att, ref)
         att.size = len(data)
         if target == 'paperless':
-            md5 = hashlib.md5(data).hexdigest()  # noqa: S324 - Paperless's own checksum, not a security use
-            found = await self.docs.by_checksum(md5)
+            sums = checksums(data)
+            found = await self.docs.by_checksum(sums)
             if found is not None:
                 att.target = target
                 return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(found))
             att.task = await self.docs.upload(att.name, data, att.media_type)
             att.target, att.state = target, ATTACHMENT_PROCESSING
-            att.source_ref = json.dumps({**ref, 'md5': md5})
+            att.source_ref = json.dumps({**ref, 'checksums': sums})
             return None
         sent = item.sent_at
         folder = f'{PHOTOS_FOLDER if att.kind == KIND_PHOTO else FILES_FOLDER}/{sent:%Y}/{sent:%m}'
@@ -392,8 +401,8 @@ class Filer:
                 logs.event('utc_document_owner_kept', logging.WARNING, space=self.space.name, code=error.kind)
             return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(doc_id))
         if status == 'FAILURE':
-            md5 = json.loads(att.source_ref or '{}').get('md5', '')
-            found = await self.docs.by_checksum(md5) if md5 else None
+            sums = json.loads(att.source_ref or '{}').get('checksums') or []
+            found = await self.docs.by_checksum(sums) if sums else None
             if found is not None:  # Paperless already had it ("duplicate")
                 return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(found))
             raise FilingError('paperless_refused')
