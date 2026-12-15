@@ -5,6 +5,38 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 
 ## 2026-12-16
 
+### UTC task suggestions on incoming messages: rules on the server, the person decides (P9)
+
+- **Asked (16 December 2026, P9 fifth slice):** when a mail or chat message is taken in, decide whether it looks like
+  a task and keep a suggestion on the item with the reason, a suggested title and due date; the person makes it
+  (slice 4's call, pre-filled) or dismisses it, and a dismissed one stays dismissed. Rule-based, on the server only,
+  English first. Decided by the person running P9 for the owner ("don't wait on me"); each choice is in the owner's
+  review queue.
+- **What:** `flyp_api/utc/suggest.py` reads each incoming message once at intake (`take_mail`, `take_chat`): a request
+  with an action ("could you send", "please pay", "remind me", "don't forget"), or a bill or appointment together
+  with a date; never one-time codes; newsletters and automated notices only with a bill and its date. Quoted reply text
+  and signatures are cut; forwarded text is read. Dates (ISO, day-first numeric, month names, weekdays, "tomorrow",
+  "next week", "in 3 days") are resolved against the received day in the space's time zone. Stored in
+  `utc_item_suggestions` (migration `0005`): state (suggested, made, dismissed), kind, reason (the matched words),
+  title, due day, and the task once made. Calls: items carry `suggestion`; `POST <space>/items/<id>/suggestion/dismiss`;
+  `GET <space>/suggestions`; the task call marks the suggestion made. Settings `utc_suggest_tasks` (1) and
+  `utc_suggest_days_ahead` (365); per space `suggest_tasks` and `time_zone` in `spaces.json`. Refusals
+  `utc_suggestion_not_found`, `utc_suggestion_made`. The web client shows a bar "This looks like a task: make it?"
+  with Make and Dismiss, and a "Suggested tasks" tab.
+- **Why rules and not a model:** the privacy design keeps message text on the server; a model on the server would add a
+  large new component to run, patch and size for a few hundred messages a day, and its mistakes are harder to explain
+  to the person. Rules show their reason ("It says “could you book” and “by Friday”") and are easy to extend.
+  Alternatives on record: a small local classifier later, trained on the person's own Make and Dismiss choices.
+- **Conservative on purpose:** a date alone, a polite phrase ("please find attached") or a request inside a newsletter
+  or automated notice gives no suggestion. Missed tasks can still be made by hand ("Make a task").
+- **Not done:** items taken in before this slice are not read again (the index keeps their text without line breaks,
+  so quotes could not be cut; mail taken in again fills them in); languages other than English; times on due dates.
+- **Advisories checked (16 December 2026):** no new library or image (Python's own `zoneinfo`; the API image already
+  has the time zone database; a fixed offset is used for zones without daylight saving when a machine has none).
+- **Where (SOP, guide):** `docs/guides/unified-threaded-communication.md` ("Task suggestions"); module README
+  `modules/flyp-api/README.md`; `deployment/web/utc_access.py` (copies `suggest_tasks` and `time_zone`). No manual step
+  for people, so no SOP.
+
 ### UTC tasks from messages: into each space's Vikunja, through the UTC's own account and a token we write (P9)
 
 - **Asked (16 December 2026, P9 fourth slice):** a mail or chat message becomes a task in the space's own Vikunja,

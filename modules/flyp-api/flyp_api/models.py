@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from sqlalchemy import (Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint,
+from sqlalchemy import (Boolean, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint,
                         Uuid)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -266,3 +266,29 @@ class UtcItemTask(Base):
     created_by: Mapped[str] = mapped_column(String(64), default='')  # the Flyp user who made it
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     checked_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+SUGGESTION_SUGGESTED = 'suggested'  # shown on the item: "This looks like a task: make it?"
+SUGGESTION_MADE = 'made'            # a task was made from the item (from the suggestion or not)
+SUGGESTION_DISMISSED = 'dismissed'  # the person said no; it stays so
+
+
+class UtcItemSuggestion(Base):
+    """A task suggestion on an incoming item, found by the rules in `utc/suggest.py` when the item was taken in. One
+    per item, decided once. `reason` is a JSON list of [kind, words] (the request, bill or appointment phrase and the
+    date found); `title` and `due` pre-fill the task form."""
+    __tablename__ = 'utc_item_suggestions'
+    __table_args__ = (Index('ix_utc_item_suggestions_space_state', 'space', 'state'),)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('utc_items.id', ondelete='CASCADE'), primary_key=True)
+    space: Mapped[str] = mapped_column(String(32))
+    state: Mapped[str] = mapped_column(String(16), default=SUGGESTION_SUGGESTED)
+    kind: Mapped[str] = mapped_column(String(16), default='request')   # request, bill or appointment
+    reason: Mapped[str] = mapped_column(Text, default='[]')
+    title: Mapped[str] = mapped_column(String(250), default='')
+    due: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    # The task made from the item, once made.
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('utc_item_tasks.id', ondelete='SET NULL'),
+                                                      nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(64), default='')
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

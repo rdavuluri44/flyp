@@ -66,6 +66,11 @@ SETTINGS: dict[str, Setting] = {s.name: s for s in (
     Setting('utc_task_cache_seconds', 60, 0, 3600, 'seconds',
             "How long a task's title, due date and done state, as read from the space's Vikunja, are shown before "
             'an opened thread asks Vikunja again (0: every time)'),
+    Setting('utc_suggest_tasks', 1, 0, 1, 'on (1) or off (0)',
+            'Task suggestions on incoming messages, for the whole server (each space can also switch them off in '
+            'spaces.json, `suggest_tasks`)'),
+    Setting('utc_suggest_days_ahead', 365, 7, 1095, 'days',
+            'Furthest a date found in a message may lie ahead to become a suggested due date (further: no due date)'),
 )}
 
 

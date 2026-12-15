@@ -14,12 +14,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import logs
-from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS, UtcIdentity,
-                      UtcAttachment, UtcItem, UtcItemSubject, UtcItemTag, UtcItemTask, UtcPerson, UtcRoom, UtcSubject,
-                      User)
+from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS,
+                      SUGGESTION_DISMISSED, SUGGESTION_MADE, SUGGESTION_SUGGESTED, UtcAttachment, UtcIdentity, UtcItem,
+                      UtcItemSubject, UtcItemSuggestion, UtcItemTag, UtcItemTask, UtcPerson, UtcRoom, UtcSubject, User,
+                      now)
 from ..security import Refusal
 from ..settings import Config
-from . import index, search
+from . import index, search, suggest
 from . import tasks as task_rules
 from .jmap import Jmap, JmapError
 from .matrix import Matrix, MatrixError, WorkerMatrix
@@ -27,6 +28,8 @@ from .spaces import Space, spaces_of
 from .tasks import TaskError, Vikunja
 
 LIST_LIMIT = 2000  # items read for one list; older ones are reached through their thread
+SUGGESTED_LIMIT = 100  # open suggestions listed at once ("Suggested tasks")
+SHOWN_FOLDERS = (FOLDER_INBOX, FOLDER_REQUESTS)  # suggestions on items in Junk or from blocked people are not shown
 
 
 class NameIn(BaseModel):
@@ -131,7 +134,11 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         tags: dict[uuid.UUID, list[str]] = {}
         files: dict[uuid.UUID, list[dict]] = {}
         made: dict[uuid.UUID, list[dict]] = {}
+        suggested: dict[uuid.UUID, dict] = {}
         if ids:
+            for sug in (await s.execute(select(UtcItemSuggestion).where(UtcItemSuggestion.item_id.in_(ids))
+                                        )).scalars():
+                suggested[sug.item_id] = suggest.suggestion_out(sug)
             for task in (await s.execute(select(UtcItemTask).where(UtcItemTask.item_id.in_(ids))
                                          .order_by(UtcItemTask.created_at))).scalars():
                 made.setdefault(task.item_id, []).append(task_rules.task_out(task))
@@ -160,8 +167,13 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
                 'tags': sorted(tags.get(r.id, [])),
                 'attachments': files.get(r.id, []),
                 'tasks': made.get(r.id, []),
+                'suggestion': suggested.get(r.id) if shows_suggestions(r) else None,
                 'can_reply': r.kind == 'message' and (who is None or who.state != PERSON_BLOCKED)})
         return out
+
+    def shows_suggestions(row: UtcItem) -> bool:
+        sp = spaces().get(row.space)
+        return bool(sp and sp.suggest_tasks and config.utc_suggest_tasks and row.folder in SHOWN_FOLDERS)
 
     async def folder_items(s: AsyncSession, space: Space, folder: str) -> list[UtcItem]:
         return list((await s.execute(select(UtcItem).where(UtcItem.space == space.name, UtcItem.folder == folder)
@@ -207,7 +219,9 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
     async def list_spaces(who=Depends(current)) -> dict:
         _, user = who
         return {'spaces': [{'name': sp.name, 'kind': sp.kind, 'channels': sp.channels(),
-                            'tasks': sp.tasks is not None} for sp in spaces_of(spaces(), user.username)]}
+                            'tasks': sp.tasks is not None,
+                            'suggestions': bool(sp.suggest_tasks and config.utc_suggest_tasks)}
+                           for sp in spaces_of(spaces(), user.username)]}
 
     @router.get('/{space_name}/threads/contacts')
     async def threads_by_contact(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
@@ -589,6 +603,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
                 await task_rules.refresh(existing, vikunja, config.utc_task_cache_seconds, space.name)
                 visible = [t for t in existing if not t.gone]
                 if visible:
+                    await mark_made(s, row, visible[0], who[1].username)
                     await s.commit()
                     return {'task': task_rules.task_out(visible[0]), 'created': False}
             ident = await s.get(UtcIdentity, row.identity_id) if row.identity_id else None
@@ -607,9 +622,46 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
                            link=vikunja.link(int(made['id'])), created_by=who[1].username[:64], title=title)
         task_rules.remember(task, made)
         s.add(task)
+        await s.flush()
+        await mark_made(s, row, task, who[1].username)
         await s.commit()
         logs.event('utc_task_made', user=who[1].id, space=space.name, source=row.source)
         return {'task': task_rules.task_out(task), 'created': True}
+
+    async def mark_made(s: AsyncSession, row: UtcItem, task: UtcItemTask, username: str) -> None:
+        """An item that has a task no longer needs its suggestion: an open one is marked made, linked to the task."""
+        sug = await s.get(UtcItemSuggestion, row.id)
+        if sug is not None and sug.state == SUGGESTION_SUGGESTED:
+            sug.state, sug.task_id, sug.decided_by, sug.decided_at = SUGGESTION_MADE, task.id, username[:64], now()
+
+    # --- task suggestions on incoming items
+    @router.post('/{space_name}/items/{item_id}/suggestion/dismiss')
+    async def dismiss_suggestion(space_name: str, item_id: uuid.UUID, who=Depends(current),
+                                 s: AsyncSession = Depends(db)) -> dict:
+        """"Not a task": the suggestion stays dismissed (taking the item in again does not bring it back)."""
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        sug = await s.get(UtcItemSuggestion, row.id)
+        if sug is None:
+            raise Refusal('utc_suggestion_not_found', 404)
+        if sug.state == SUGGESTION_MADE:
+            raise Refusal('utc_suggestion_made', 409)
+        if sug.state == SUGGESTION_SUGGESTED:
+            sug.state, sug.decided_by, sug.decided_at = SUGGESTION_DISMISSED, who[1].username[:64], now()
+            await s.commit()
+            logs.event('utc_suggestion_dismissed', user=who[1].id, space=space.name)
+        return (await items_out(s, [row]))[0]
+
+    @router.get('/{space_name}/suggestions')
+    async def open_suggestions(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        """Suggested tasks not yet made or dismissed, newest first (items in threads and Requests only)."""
+        space = space_of(who[1], space_name)
+        if not (space.suggest_tasks and config.utc_suggest_tasks):
+            return {'items': [], 'on': False}
+        rows = (await s.execute(select(UtcItem).join(UtcItemSuggestion, UtcItemSuggestion.item_id == UtcItem.id).where(
+            UtcItemSuggestion.space == space.name, UtcItemSuggestion.state == SUGGESTION_SUGGESTED,
+            UtcItem.folder.in_(SHOWN_FOLDERS)).order_by(UtcItem.sent_at.desc()).limit(SUGGESTED_LIMIT))).scalars()
+        return {'items': await items_out(s, list(rows)), 'on': True}
 
     async def make_in_vikunja(vikunja: Vikunja, space: Space, title: str, text: str, due) -> dict:
         project = await vikunja.project()

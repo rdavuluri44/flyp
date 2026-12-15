@@ -76,6 +76,8 @@ deployment's environment; an empty value means the default.
 | `FLYP_UTC_ATTACHMENT_POLL_SECONDS` | 30 | 5 to 600 seconds | How often waiting attachments are filed and Paperless's tasks checked |
 | `FLYP_UTC_TASK_EXCERPT_CHARS` | 300 | 0 to 2000 characters | Message text copied into a task made from it (0: only who sent it, when, and the link back) |
 | `FLYP_UTC_TASK_CACHE_SECONDS` | 60 | 0 to 3600 seconds | How long a task's title, due date and done state, as read from Vikunja, are shown before an opened thread asks again |
+| `FLYP_UTC_SUGGEST_TASKS` | 1 | 0 to 1 (1 on, 0 off) | Task suggestions on incoming messages for the whole server; each space can also switch them off (`suggest_tasks` in `spaces.json`) |
+| `FLYP_UTC_SUGGEST_DAYS_AHEAD` | 365 | 7 to 1095 days | Furthest a date found in a message may lie ahead to become a suggested due date |
 
 ### Deployment values (not settings)
 
@@ -133,7 +135,10 @@ against in-memory servers (`tests/utc_fakes.py`): taking in, the screener, conta
 filing into fake Nextcloud and Paperless servers (only known senders, the right app per type, no duplicates when taken
 in or filed again, encrypted chat files decrypted, too large left in place); `tests/test_utc_tasks.py` tasks from
 messages against a fake Vikunja (one task per item unless another is asked for, the excerpt cap and link back, the
-share with owners once they have an account, done state read again after the cache time, every refusal).
+share with owners once they have an account, done state read again after the cache time, every refusal);
+`tests/test_utc_suggest.py` task suggestions (the rules on many English examples, including bank, bill, one-time code
+and newsletter messages; dates resolved in the space's time zone; dismissed stays dismissed; taking in again changes
+nothing).
 `tests/e2e_utc.py` is the end-to-end check on the test system (`deployment/web/e2e-utc.sh`).
 
 ## Licence

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (FOLDER_BLOCKED, FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, PERSON_KNOWN,
                       PERSON_REQUEST, UtcAttachment, UtcIdentity, UtcItem, UtcPerson, UtcRoom, aware, now)
+from . import suggest
 from .attachments import NewAttachment, chat_attachment, classify, mail_attachments, mail_text
 
 IDENTITY_KINDS = ('email', 'phone', 'matrix', 'whatsapp', 'telegram')
@@ -225,8 +226,8 @@ def parse_time(value: str | None) -> dt.datetime:
 
 # ---------------------------------------------------------------------------------------------------- mail
 async def take_mail(s: AsyncSession, space: str, own: tuple[str, ...], email: dict, boxes: dict[str, str],
-                    preview_chars: int, address_book: set[str] = frozenset(), search_chars: int = 0
-                    ) -> UtcItem | None:
+                    preview_chars: int, address_book: set[str] = frozenset(), search_chars: int = 0,
+                    suggestions: suggest.Options | None = None) -> UtcItem | None:
     roles = {boxes.get(m, '') for m, on in (email.get('mailboxIds') or {}).items() if on}
     keywords = {k.lower() for k, on in (email.get('keywords') or {}).items() if on}
     if 'drafts' in roles or '$draft' in keywords:
@@ -258,6 +259,10 @@ async def take_mail(s: AsyncSession, space: str, own: tuple[str, ...], email: di
         preview=short(email.get('preview') or '', preview_chars), title=email.get('subject') or '',
         sender_name=name, spam=spam and not outgoing,
         body=search_text(mail_text(email), [a.name for a in found], search_chars), attachments=found))
+    if not outgoing:
+        # Task suggestions read the mail's own words (quotes and signature cut); without its text, the preview.
+        text = suggest.own_text(suggest.mail_plain(email)).strip() or suggest.own_text(email.get('preview') or '')
+        await suggest.consider(s, item, text, suggestions, sender=address)
     return item
 
 
@@ -310,7 +315,8 @@ async def update_room(s: AsyncSession, space: str, me: str, row: UtcRoom, state_
 
 
 async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: dict, preview_chars: int,
-                    names: dict[str, str], search_chars: int = 0) -> UtcItem | None:
+                    names: dict[str, str], search_chars: int = 0, suggestions: suggest.Options | None = None
+                    ) -> UtcItem | None:
     kind = event.get('type')
     if kind not in ('m.room.message', 'm.room.encrypted') or not event.get('event_id'):
         return None
@@ -321,6 +327,7 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
         row.encrypted = True  # decrypted by the space's encryption worker (or still waiting for its key)
     found: list[NewAttachment] = []
     text = ''
+    notice = False
     if kind == 'm.room.encrypted':
         preview = (UNREADABLE_WAITING if event.get('flyp_encrypted') else UNREADABLE)
         item_kind = 'encrypted'
@@ -337,6 +344,7 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
         if content.get('msgtype') not in (None, 'm.text', 'm.notice', 'm.emote'):
             preview = '[%s] %s' % ((content.get('msgtype') or 'message').removeprefix('m.'), preview)
         item_kind = 'message'
+        notice = content.get('msgtype') == 'm.notice'  # bots write notices
     if sender == me:
         ident = await s.get(UtcIdentity, row.partner_id) if row.partner_id else None
         direction, name = 'out', ''
@@ -352,6 +360,8 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
         direction=direction, sent_at=sent_at, preview=short(preview, preview_chars), kind=item_kind,
         title=row.name, sender_name=name, body=search_text(text, [a.name for a in found], search_chars),
         attachments=found))
+    if direction == 'in' and text:
+        await suggest.consider(s, item, suggest.own_text(text), suggestions, notice=notice)
     return item
 
 

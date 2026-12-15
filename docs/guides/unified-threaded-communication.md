@@ -7,8 +7,9 @@ Every form of a person's communication in one place, threaded **by contact and b
 from WhatsApp and Telegram), the screener, subjects and tags, replies, the web screens, (second slice) reading
 and answering **end-to-end encrypted** Matrix rooms through the space's own encrypting Matrix device, and (third
 slice) **search** across a space's threads and **attachments as links**, filed into the space's own Nextcloud and
-Paperless-ngx, and (fourth slice) **tasks from messages**: any mail or chat message becomes a task in the space's own
-Vikunja, linked both ways.
+Paperless-ngx, (fourth slice) **tasks from messages**: any mail or chat message becomes a task in the space's own
+Vikunja, linked both ways, and (fifth slice) **task suggestions**: an incoming message that looks like a task carries
+"This looks like a task: make it?", found by rules on the server; nothing becomes a task until the person makes it.
 
 - **A person using Flyp** reads their threads, accepts or blocks new senders, ties a contact's addresses and chat
   accounts together, files messages into subjects and replies, in the web client.
@@ -49,7 +50,11 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
      stores one, because Vikunja issues tokens only to a signed-in person (see "Logic" and the register of our changes
      to upstream apps), checked with a read and replaced only when Vikunja refuses it; the project "From messages",
      shared with write permission with each owner who already has a Vikunja account;
-   - writes `spaces.json` (names, addresses, paths, the encryption worker's address; no secrets).
+   - writes `spaces.json` (names, addresses, paths, the encryption worker's address; no secrets). A space's
+     `suggest_tasks` (true or false, default true) and `time_zone` (an IANA name such as `Asia/Kolkata`, the default)
+     are copied from its `space.json` when it has them: they switch task suggestions off for that space and set the
+     zone in which "tomorrow" or "Friday" in its messages is read. An unknown zone, or a `suggest_tasks` that is not
+     true or false, stops the API and the worker at start with a clear message.
    It prints one line per space: `mail ready; chat …; files …; documents …; tasks …` (for tasks, for example
    `exists, kept, project ready, waiting for the first sign-in of demo1`). `deploy.sh` also makes the internal secret (`utc-internal`)
    shared by the API and the encryption worker, and the crypto store folder (`utc-crypto`, mode 700).
@@ -187,8 +192,54 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
    then the project is not shared with them; the share is tried again each time a task is made (the API finds the
    owner by their Vikunja username, which is their authentik username) and at each run of `utc_access.py` (which also
    finds an owner whose username Vikunja had to change, by their authentik subject).
-8. **Not in this slice:** finding tasks in incoming messages by themselves (dates, "please", "by Friday"). That is the
-   next step: a suggestion on the item ("This looks like a task: make it?"), never a task made without the person.
+8. ~~**Not in this slice:** finding tasks in incoming messages by themselves.~~ Replaced 16 December 2026 by the
+   fifth slice, "Task suggestions" below.
+
+### Task suggestions (fifth slice)
+
+1. When the worker takes in a message from someone else (mail or chat), rules on the server decide whether it looks
+   like a task. Nothing leaves the server: no outside service and no language model reads the message.
+2. It looks like a task when it has **a request with an action** ("could you send", "can you please pick up",
+   "please pay", "kindly submit", "remind me", "don't forget", "I need you to", "make sure you"), or **a bill or a
+   payment** ("amount due", "payment due", "due date", "pay by", "last date", "is due", "renewal", "expires on")
+   **with a date**, or **an appointment** ("appointment", "meeting at", "scheduled for", "PTM", "check-up") **with a
+   date or a time**. A date alone ("Train tickets for Friday") is not enough, and neither is a polite phrase ("please
+   find attached", "please let me know", "please do not reply", "please call us").
+3. Never a task: **one-time codes** ("OTP", "verification code", "is your … code", "do not share"). Only with a bill
+   and its date: **newsletters and marketing** ("unsubscribe", "view in browser", "% off", "use code") and **automated
+   notices** (transaction alerts such as "debited from" or "Avl Bal", deliveries, payment receipts, "do not reply",
+   mail from addresses such as `noreply@`, `alerts@`, `statements@`, and chat notices from bots).
+4. In mail, only the sender's own words count: quoted reply text ("On … wrote:", lines starting with `>`,
+   "-----Original Message-----", Gmail's and Outlook's quote blocks) and the signature (after `-- `) are left out. A
+   forwarded message is read (someone forwards a bill and asks you to pay it). The subject of a reply (`Re:`) is not
+   read either; the subject of a new mail is.
+5. **The due date:** the deadline is preferred ("by Friday", "due on", "last date", "before", "till"), then a date tied
+   to the message ("on Friday"), then any date, the one nearest the request. Dates understood: `2026-12-20`,
+   `20/12/2026`, `20-12-2026`, `20.12.2026`, `20/12/26` (day first, as in India), `20 Dec`, `20th December 2026`,
+   `20-Dec-2026`, `Dec 20`, `20/12` after a deadline word, "by the 22nd", weekdays ("Friday"; "next Friday" is the
+   Friday of next week), "today", "tonight", "tomorrow", "day after tomorrow", "next week" (its Monday), "end of the
+   week" (Friday), "end of the month", "next month" (its first day), "in 3 days", "within two weeks". They are read
+   against the day the message arrived, in the space's time zone. A date in the past, or more than
+   `utc_suggest_days_ahead` days ahead, is not used (a request still gets its suggestion, without a due date; a bill
+   or appointment needs its date). An appointment with only a time is for that day, or the next day once that time
+   has passed. A date without a year is this year's, unless it lies more than 30 days back (then next year's).
+6. **The suggested title:** for a request, the sentence that asks (greetings such as "Hi Ravi," left out, at most 80
+   characters); for a bill or appointment, the mail's subject unless it says nothing ("Reminder", "Hi", "Urgent"),
+   else the sentence.
+7. **On the item**, in the thread: a bar "This looks like a task: make it?" with why ("It says “could you book” and
+   “by Friday”. Due 18 Dec.") and two buttons. **Make** opens the task form (slice 4) filled in with the suggested
+   title and due date; the person may change both, then **Make task**. **Dismiss** removes the bar for good.
+   The bar shows only in a space with a task list (Vikunja), and not on items in Junk or from blocked people (the
+   suggestion is kept; "Not junk" brings it back).
+8. **Suggested tasks** (a tab next to Junk) lists the open suggestions of the space, newest first (at most 100); a
+   row opens the message's thread.
+9. **Once a task is made from the item**, by the bar or by **Make a task**, the suggestion is marked made and linked to
+   the task. A dismissed suggestion stays dismissed; taking the item in again (the worker restarting, mail taken in
+   again from the start) changes nothing: each item is decided once.
+10. **Messages taken in before this slice** get no suggestion, unless the worker takes them in again (for example
+    after a lost mail cursor); they are not read again on purpose.
+11. **Switching off:** for the whole server with `utc_suggest_tasks` = 0; for one space with `suggest_tasks: false` in
+    its `space.json` (then `deploy.sh`). Switched off, no new suggestions are made and none are shown.
 
 ### Replies go back the way the item came
 
@@ -263,6 +314,16 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | A default title is the mail's subject or the chat message's first line (80 characters); a typed title is one line of at most 250 characters (Vikunja's limit) | UTC helper, 16 December 2026 (P9) |
 | A due date given as a day is kept as noon UTC | UTC helper, 16 December 2026 (P9): the same calendar day from UTC-11 to UTC+11 without knowing the person's time zone |
 | The description carries at most `utc_task_excerpt_chars` of the message and a link back, never more | P9 fourth slice brief (no full message bodies beyond a capped excerpt) |
+| Incoming messages that look like a task carry a suggestion the person makes or dismisses; never a task made without them | P9 fifth slice brief, 16 December 2026 |
+| Suggestions are found by rules on the server (English first, one `Language` per language), no outside service or model | P9 fifth slice brief (privacy design: nothing leaves the server) |
+| A request with an action, or a bill or appointment with its date; a date alone is not enough; one-time codes never; newsletters and automated notices only with a bill and its date | UTC helper, 16 December 2026 (P9): false suggestions annoy more than missed ones (brief: be conservative) |
+| Quoted reply text and signatures are not read; forwarded messages are | UTC helper, 16 December 2026 (P9): a reply quotes someone else's request; a forward is usually sent to be acted on |
+| Dates are read day first (`20/12/2026` is 20 December) and resolved against the received day in the space's time zone (`time_zone`, default `Asia/Kolkata`) | P9 fifth slice brief (Indian formats day first; the space's time zone); the default zone: UTC helper, 16 December 2026 |
+| "Next Friday" is the Friday of next week; "next week" its Monday; "end of the week" Friday | UTC helper, 16 December 2026 (P9): one reading had to be chosen; the person sees and can change the date before making the task |
+| A suggested due date is a day only (no time); the time found is shown in the reason | UTC helper, 16 December 2026 (P9): the task form takes a day (slice 4) |
+| Suggestions are made also for items in Junk and Requests, and shown in threads and Requests only | UTC helper, 16 December 2026 (P9): on the test system all mail is judged spam; "Not junk" should bring the suggestion with it |
+| Each item is decided once; a task made from the item marks its suggestion made; a dismissed one stays dismissed | P9 fifth slice brief ("dismissed suggestions stay dismissed"); marking made on any task: UTC helper, 16 December 2026 |
+| Items taken in before the fifth slice are not read again for suggestions | UTC helper, 16 December 2026 (P9): reading them again needs their full text, which the index does not keep in lines; mail taken in again fills them in |
 
 ## In the code
 
@@ -278,8 +339,9 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | Search | `flyp_api/utc/search.py` (`words`, `ts_query`, `items`, `people`, `subjects`); the column `body` and, on PostgreSQL, `search_vector` with its GIN index (migration `0003_utc_search_attachments.py`) |
 | Attachments | `flyp_api/utc/attachments.py` (`mail_attachments`, `chat_attachment`, `classify`, `decrypt_media`, `Nextcloud`, `Paperless`, `Filer`, `file_once`), table `UtcAttachment`; the loop `attachments_loop` in `worker.py`; access made by `deployment/web/utc_access.py` |
 | Tasks from messages | `flyp_api/utc/tasks.py` (`Vikunja`: `project`, `share`, `create`, `task`; `default_title`, `clean_title`, `parse_due`, `description`, `link_back`, `refresh`), table `UtcItemTask` (migration `0004_utc_item_tasks.py`), calls `make_task` and `get_item` in `routes.py`; access made by `deployment/web/utc_access.py` (`ensure_vikunja_account`, `issue_tasks_token`, `ensure_tasks_token`, `ensure_tasks_project`) |
-| Web screens | `modules/web/src/lib/Utc.svelte` (search box and results, attachment links, "Make a task" and the task chips, opening a thread from a task's link back), `modules/web/src/lib/utc.ts` (`search`, `searchable`, `attachmentStatus`, `makeTask`, `taskLabel`, `linkedItem`) |
-| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `test_utc_tasks.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
+| Task suggestions | `flyp_api/utc/suggest.py` (`Language` and `ENGLISH`: the words; `own_text` and `mail_plain`: quotes and signatures cut; `find_dates`, `relative_day`, `find_time`; `detect`: the decision; `consider`: once per item at intake; `options`: settings and the space's switch and zone), called from `take_mail` and `take_chat` in `index.py`; table `UtcItemSuggestion` (migration `0005_utc_item_suggestions.py`); calls `dismiss_suggestion`, `open_suggestions` and `mark_made` (in `make_task`) in `routes.py`; `spaces.py` (`suggest_tasks`, `time_zone`) |
+| Web screens | `modules/web/src/lib/Utc.svelte` (search box and results, attachment links, "Make a task" and the task chips, opening a thread from a task's link back, the suggestion bar and the "Suggested tasks" tab), `modules/web/src/lib/utc.ts` (`search`, `searchable`, `attachmentStatus`, `makeTask`, `taskLabel`, `linkedItem`, `suggestionReason`, `showsSuggestion`, `dayLabel`, `dismissSuggestion`, `suggestions`) |
+| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `test_utc_tasks.py`, `test_utc_suggest.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
 
 **Calls** (all under `/api/utc`, signed in; `<space>` is one of the user's spaces): `GET spaces`;
 `GET <space>/threads/contacts`, `/threads/subjects`, `/requests`, `/junk`, `/subjects`, `/counts`;
@@ -290,10 +352,14 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 (`{tag}`), `DELETE …/tags/<tag>`; `POST <space>/items/<id>/not-junk`; `POST <space>/items/<id>/reply` (`{text}`);
 `GET <space>/search?q=<words>` (answer `{query, items, people, subjects}`; items carry their `attachments`);
 `GET <space>/items/<id>` (one item, its tasks read again); `POST <space>/items/<id>/task` (`{title?, due?, again?}`;
-answer `{task, created}`). `GET spaces` says per space whether it has `tasks`. Every item in every answer carries
+answer `{task, created}`; marks the item's suggestion made); `POST <space>/items/<id>/suggestion/dismiss` (answer: the
+item); `GET <space>/suggestions` (answer `{items, on}`: open suggestions, newest first). `GET spaces` says per space
+whether it has `tasks` and `suggestions`. Every item in every answer carries
 `attachments`: `{id, name, media_type, size, kind (photo, document, file), state (waiting, processing, filed, skipped,
 failed), target (nextcloud, paperless), link, reason}` and `tasks`: `{id, title, due, done, gone, link, checked_at}`
-(the last known state; the thread calls read it again from Vikunja).
+(the last known state; the thread calls read it again from Vikunja), and `suggestion`: `{state (suggested, made,
+dismissed), kind (request, bill, appointment), title, due (a day, `2026-12-18`, or null), reason: [{kind (request,
+bill, appointment, date, time), text}], task_id}` or null (none, switched off, or the item is in Junk or blocked).
 
 **Internal calls** (internal network only; the proxy does not route `/internal`, a request carrying
 `X-Forwarded-For` is refused, and both sides check the internal secret `utc-internal` in constant time):
@@ -320,6 +386,8 @@ space's state).
 | `utc_task_not_possible` | 409 | Making a task from a chat invitation or an unreadable encrypted message |
 | `utc_task_title_invalid` | 400 | A typed task title that is blank or longer than 250 characters |
 | `utc_task_due_invalid` | 400 | A due date that is not a date (`2026-12-24`) or a date and time with its offset, or lies outside 2000 to 2100 |
+| `utc_suggestion_not_found` | 404 | Dismissing a suggestion on an item that has none |
+| `utc_suggestion_made` | 409 | Dismissing a suggestion a task was already made from |
 | `utc_tasks_unreachable` | 502 | The space's Vikunja did not answer, refused the UTC's token or refused the task; nothing was recorded |
 | `utc_intake_refused` | 401 | Intake: no or wrong internal secret, or the request came through the proxy |
 | `utc_intake_invalid` | 400 | Intake: the body is not JSON of the right shape, or larger than 8 MB |
@@ -352,9 +420,14 @@ screen exists; a value out of range stops the service at start):
 | `utc_attachment_poll_seconds` | 30 | 5 to 600 seconds | the server's admin |
 | `utc_task_excerpt_chars` | 300 | 0 to 2000 characters (0: no message text in the task, only who, when and the link back) | the server's admin |
 | `utc_task_cache_seconds` | 60 | 0 to 3600 seconds (0: read from Vikunja every time a thread opens) | the server's admin |
+| `utc_suggest_tasks` | 1 | 0 to 1 (1: task suggestions on, 0: off for every space) | the server's admin |
+| `utc_suggest_days_ahead` | 365 | 7 to 1095 days (a date further ahead gives no suggested due date) | the server's admin |
 
-The last three belong to the encryption worker (`modules/utc-matrix-crypto/src/settings.mjs`, same rules: a value out
-of range stops it at start); it also reads `utc_chat_wait_seconds`.
+Per space, in `spaces.json` (from the space's `space.json`, checked at start): `suggest_tasks` (true or false, default
+true; the space's admin, later in the admin screen) and `time_zone` (an IANA name, default `Asia/Kolkata`).
+
+The three `utc_crypto_*` settings belong to the encryption worker (`modules/utc-matrix-crypto/src/settings.mjs`, same
+rules: a value out of range stops it at start); it also reads `utc_chat_wait_seconds`.
 
 **Logs** (`flyp-utc` and `flyp-api`): `utc_worker_started`, `utc_taken_in` (space, source, count),
 `utc_source_failed` (space, source, error kind), `utc_join_failed`, `utc_person_accepted`, `utc_person_blocked`,
@@ -362,7 +435,7 @@ of range stops it at start); it also reads `utc_chat_wait_seconds`.
 `utc_attachment_failed` (space, kind, code, count of tries), `utc_share_failed` (code),
 `utc_document_owner_kept` (space, code: Paperless filed the document but kept the uploading account as its owner),
 `utc_task_made` (user, space, source), `utc_task_failed` (space, code), `utc_task_read_failed` (space, code),
-`utc_task_gone` (space), `utc_task_project_made`, `utc_task_project_shared` (count), `utc_task_share_failed` (space,
+`utc_task_gone` (space), `utc_suggestion_dismissed` (user, space), `utc_task_project_made`, `utc_task_project_shared` (count), `utc_task_share_failed` (space,
 code); `flyp-utc-crypto`: `utc_crypto_started`,
 `utc_crypto_syncing` (space, store new or restored), `utc_handed_on` (space, count), `utc_intake_failed` (code),
 `utc_crypto_sent`, `utc_join_failed`, `utc_source_failed`, `utc_crypto_store_failed`. Never a sender, subject or text;
@@ -416,7 +489,15 @@ logged either.
   run of `utc_access.py`.
 - **The project is found by its title** among the UTC account's projects; an owner who renames it gets a new
   "From messages" at the next task (earlier tasks stay where they are).
-- **No automatic detection** of tasks in messages yet (the next step, see the workflow).
+- ~~**No automatic detection** of tasks in messages yet.~~ Replaced 16 December 2026 by task suggestions.
+- **Task suggestions read English only**, by fixed rules: they miss requests phrased in other ways and may still
+  suggest a few that are not tasks (the person dismisses them). Hindi and other languages need their own `Language`.
+  Dates such as "next Friday" follow one reading (the person sees the date before making the task). A suggested due
+  date has no time.
+- **Suggestions cover messages taken in from the fifth slice on** (and mail taken in again); a chat message sent as an
+  edit keeps the original's suggestion.
+- **The suggested title and the words that matched are kept in the index** (like the preview), not yet inside the
+  locked space; they are never logged.
 
 ## SOPs and related guides
 

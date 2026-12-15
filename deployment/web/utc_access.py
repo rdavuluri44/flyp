@@ -31,7 +31,8 @@ For every space the apps part made (`<apps root>/spaces/*/space.json`):
   each owner who has a Vikunja account (it appears at their first sign-in through authentik; matched by their
   authentik subject, else by username). An owner without one yet is shared with at a later run, or by the API when
   a task is made.
-* `spaces.json` for the API and the worker (names, addresses and file paths, no secrets).
+* `spaces.json` for the API and the worker (names, addresses and file paths, no secrets). A space's `suggest_tasks`
+  and `time_zone`, when its `space.json` has them, are copied as they are (task suggestions; see the UTC guide).
 
 Secrets are never printed. Each step can be run again: what exists is checked and left alone.
 
@@ -361,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
         name, kind, owners = space['name'], space.get('kind', 'user'), space.get('owners', [])
         address = f'{name}@{mail_domain}'
         entry = {'name': name, 'kind': kind, 'owners': owners}
+        # Task suggestions (on unless the space says otherwise) and the time zone they read dates in.
+        for key in ('suggest_tasks', 'time_zone'):
+            if key in space:
+                entry[key] = space[key]
         mail_secret = secrets / 'apps' / 'spaces' / name / 'stalwart-admin'
         if mail_secret.is_file():
             write_private(run_dir / name / 'mail', mail_secret.read_text().strip(), uid=API_UID)

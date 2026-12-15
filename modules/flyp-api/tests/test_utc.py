@@ -314,7 +314,8 @@ def test_not_junk_accepts_the_sender(world, alice):
 
 def test_refusals_and_space_access(world, alice):
     assert alice.get('/api/utc/spaces').json()['spaces'] == [
-        {'name': 'home', 'kind': 'user', 'channels': {'mail': True, 'chat': True}, 'tasks': False}]
+        {'name': 'home', 'kind': 'user', 'channels': {'mail': True, 'chat': True}, 'tasks': False,
+         'suggestions': True}]
     assert alice.get('/api/utc/other/threads/contacts').json() == {'error': 'utc_unknown_space'}
     world.mail.deliver('ann@example.test', 'Ann', 'Hi', 'Hi')
     world.take_mail()

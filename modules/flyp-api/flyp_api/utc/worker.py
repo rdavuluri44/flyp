@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from .. import logs
 from ..models import UtcCursor, now
 from ..settings import Config, from_environment
-from . import index
+from . import index, suggest
 from .attachments import file_once
 from .jmap import Jmap, JmapError
 from .matrix import Matrix, MatrixError
@@ -54,12 +54,13 @@ async def mail_once(factory: async_sessionmaker, config: Config, space: Space, j
                 await index.identity(s, space.name, 'email', address, known=True)
             book_state.value = new_book_state
         count = 0
+        opts = suggest.options(config, space)
         if not state.value:
             since = (clock() - dt.timedelta(days=config.utc_first_import_days)).strftime('%Y-%m-%dT%H:%M:%SZ')
             emails, new_state = await jmap.recent(since, body_chars=config.utc_search_text_chars)
             for email in reversed(emails):
                 if await index.take_mail(s, space.name, space.mail.addresses, email, boxes, config.utc_preview_chars,
-                                         addresses, config.utc_search_text_chars):
+                                         addresses, config.utc_search_text_chars, opts):
                     count += 1
             state.value = new_state
         else:
@@ -76,7 +77,7 @@ async def mail_once(factory: async_sessionmaker, config: Config, space: Space, j
                 emails, _ = await jmap.emails(changed, body_chars=config.utc_search_text_chars)
                 for email in emails:
                     if await index.take_mail(s, space.name, space.mail.addresses, email, boxes,
-                                             config.utc_preview_chars, addresses, config.utc_search_text_chars):
+                                             config.utc_preview_chars, addresses, config.utc_search_text_chars, opts):
                         count += 1
                 count += await index.forget_mail(s, space.name, destroyed)
                 state.value = new_state
@@ -127,6 +128,7 @@ async def take_rooms(s: AsyncSession, config: Config, space: Space, me: str, roo
     invitations, rooms left). Used by the chat loop below and by the intake of the encryption worker, which hands
     decrypted events in the same shape. Returns the number of items taken in and the rooms to join."""
     await owners_known(s, space)
+    opts = suggest.options(config, space)
     count = 0
     to_join: list[str] = []
     for room_id, joined in (rooms.get('join') or {}).items():
@@ -139,7 +141,7 @@ async def take_rooms(s: AsyncSession, config: Config, space: Space, me: str, roo
         names = member_names(state_events + timeline)
         for event in timeline:
             if await index.take_chat(s, space.name, me, row, event, config.utc_preview_chars, names,
-                                       config.utc_search_text_chars):
+                                       config.utc_search_text_chars, opts):
                 count += 1
     for room_id, invited in (rooms.get('invite') or {}).items():
         events = (invited.get('invite_state') or {}).get('events') or []
