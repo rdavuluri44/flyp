@@ -13,7 +13,9 @@ The deployment writes one JSON file (`FLYP_UTC_SPACES_FILE`); secrets are separa
                  "files": {"url": "http://<space nextcloud>", "public_url": "https://files-<space>.<domain>",
                            "user": "demo1", "secret_file": "/run/flyp/utc/demo1/files", "share_with": []},
                  "docs": {"url": "http://<space paperless>:8000", "public_url": "https://docs-<space>.<domain>",
-                          "user": "flyp-admin", "secret_file": "/run/flyp/utc/demo1/docs"}}]}
+                          "user": "flyp-admin", "secret_file": "/run/flyp/utc/demo1/docs"},
+                 "tasks": {"url": "http://<space vikunja>:3456", "public_url": "https://tasks-<space>.<domain>",
+                           "user": "flyp-utc", "secret_file": "/run/flyp/utc/demo1/tasks"}}]}
 
 `mail.login_as` names the mail server's administrator that may act as the mailbox (Stalwart's `<mailbox>%<admin>`
 login); see the guide for why. A space without `matrix` takes in mail only. With `matrix.worker_url` the space's
@@ -24,6 +26,9 @@ rooms only).
 `files` (the space's Nextcloud, WebDAV as `user` with an app password) and `docs` (the space's Paperless-ngx) are where
 attachments are filed (`attachments.py`); `public_url` makes the links the browser opens. In a family space `user` is
 the space's own Nextcloud account and `share_with` names the owners its "From messages" folders are shared with.
+
+`tasks` is the space's Vikunja, where tasks made from messages go (`tasks.py`): `user` is the UTC's own Vikunja account
+and `secret_file` holds its API token. Without `tasks`, making a task is refused in that space.
 """
 from __future__ import annotations
 
@@ -63,7 +68,7 @@ class ChatSource:
 
 @dataclass(frozen=True)
 class AppTarget:
-    """A space's own app that attachments are filed into (Nextcloud or Paperless-ngx)."""
+    """A space's own app the UTC files into: Nextcloud or Paperless-ngx (attachments), Vikunja (tasks)."""
     url: str
     public_url: str
     user: str
@@ -90,6 +95,7 @@ class Space:
     matrix: ChatSource | None = None
     files: AppTarget | None = None
     docs: AppTarget | None = None
+    tasks: AppTarget | None = None
     extra: dict = field(default_factory=dict)
 
     def channels(self) -> dict:
@@ -112,7 +118,7 @@ def parse(data: dict) -> dict[str, Space]:
             matrix=ChatSource(chat['url'].rstrip('/'), chat['user_id'], chat['token_file'],
                               chat.get('worker_url', '').rstrip('/'), chat.get('store_key_file', ''))
             if chat else None,
-            files=_target(row.get('files')), docs=_target(row.get('docs')))
+            files=_target(row.get('files')), docs=_target(row.get('docs')), tasks=_target(row.get('tasks')))
     return spaces
 
 

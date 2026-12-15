@@ -244,3 +244,25 @@ class UtcAttachment(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     filed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UtcItemTask(Base):
+    """A task made from an item, in the space's own Vikunja ("From messages"). The task lives in Vikunja; this row
+    keeps the link and the task's title, due date and done state as last read (`checked_at`), so lists show them
+    without asking Vikunja and a thread asks again only after `utc_task_cache_seconds`."""
+    __tablename__ = 'utc_item_tasks'
+    __table_args__ = (UniqueConstraint('space', 'task_id', name='uq_utc_item_tasks_task'),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    space: Mapped[str] = mapped_column(String(32))
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('utc_items.id', ondelete='CASCADE'), index=True)
+    task_id: Mapped[int] = mapped_column(Integer)                     # Vikunja's task id
+    project_id: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(250), default='')
+    due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Vikunja no longer shows the task to the UTC (deleted, or moved into a project the UTC cannot see).
+    gone: Mapped[bool] = mapped_column(Boolean, default=False)
+    link: Mapped[str] = mapped_column(Text, default='')               # the task in Vikunja's web app
+    created_by: Mapped[str] = mapped_column(String(64), default='')  # the Flyp user who made it
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    checked_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

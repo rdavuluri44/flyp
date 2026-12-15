@@ -15,13 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import logs
 from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS, UtcIdentity,
-                      UtcAttachment, UtcItem, UtcItemSubject, UtcItemTag, UtcPerson, UtcRoom, UtcSubject, User)
+                      UtcAttachment, UtcItem, UtcItemSubject, UtcItemTag, UtcItemTask, UtcPerson, UtcRoom, UtcSubject,
+                      User)
 from ..security import Refusal
 from ..settings import Config
 from . import index, search
+from . import tasks as task_rules
 from .jmap import Jmap, JmapError
 from .matrix import Matrix, MatrixError, WorkerMatrix
 from .spaces import Space, spaces_of
+from .tasks import TaskError, Vikunja
 
 LIST_LIMIT = 2000  # items read for one list; older ones are reached through their thread
 
@@ -52,6 +55,12 @@ class ReplyIn(BaseModel):
     text: str = Field(max_length=200000)
 
 
+class TaskIn(BaseModel):
+    title: str | None = Field(None, max_length=2000)
+    due: str | None = Field(None, max_length=40)
+    again: bool = False
+
+
 def default_jmap(space: Space) -> Jmap:
     return Jmap(space.mail.url, space.mail.login())
 
@@ -65,9 +74,14 @@ def default_matrix(space: Space, config: Config | None = None) -> Matrix | Worke
     return Matrix(space.matrix.url, space.matrix.token())
 
 
+def default_vikunja(space: Space) -> Vikunja:
+    return Vikunja.for_space(space)
+
+
 def build_router(config: Config, db: Callable, current: Callable, spaces: Callable[[], dict[str, Space]],
                  jmap_for: Callable[[Space], Jmap] = default_jmap,
-                 matrix_for: Callable[[Space], Matrix | WorkerMatrix] | None = None) -> APIRouter:
+                 matrix_for: Callable[[Space], Matrix | WorkerMatrix] | None = None,
+                 vikunja_for: Callable[[Space], Vikunja] = default_vikunja) -> APIRouter:
     router = APIRouter(prefix='/api/utc')
     if matrix_for is None:
         def matrix_for(space: Space) -> Matrix | WorkerMatrix:
@@ -116,7 +130,11 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         subjects: dict[uuid.UUID, list[dict]] = {}
         tags: dict[uuid.UUID, list[str]] = {}
         files: dict[uuid.UUID, list[dict]] = {}
+        made: dict[uuid.UUID, list[dict]] = {}
         if ids:
+            for task in (await s.execute(select(UtcItemTask).where(UtcItemTask.item_id.in_(ids))
+                                         .order_by(UtcItemTask.created_at))).scalars():
+                made.setdefault(task.item_id, []).append(task_rules.task_out(task))
             for att in (await s.execute(select(UtcAttachment).where(UtcAttachment.item_id.in_(ids))
                                         .order_by(UtcAttachment.name))).scalars():
                 files.setdefault(att.item_id, []).append({
@@ -141,6 +159,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
                 'subjects': sorted(subjects.get(r.id, []), key=lambda x: x['name']),
                 'tags': sorted(tags.get(r.id, [])),
                 'attachments': files.get(r.id, []),
+                'tasks': made.get(r.id, []),
                 'can_reply': r.kind == 'message' and (who is None or who.state != PERSON_BLOCKED)})
         return out
 
@@ -167,12 +186,28 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
             g['channels'].add(r['channel'])
         return [{'count': g['count'], 'channels': sorted(g['channels']), 'last': g['last']} for g in groups.values()]
 
+    async def fresh_tasks(s: AsyncSession, space: Space, item_ids: list[uuid.UUID]) -> None:
+        """An opened thread shows its tasks as Vikunja has them now (read again once older than
+        utc_task_cache_seconds); when Vikunja does not answer, the last known state is shown."""
+        if not space.tasks or not item_ids:
+            return
+        rows = list((await s.execute(select(UtcItemTask).where(UtcItemTask.item_id.in_(item_ids),
+                                                               UtcItemTask.space == space.name))).scalars())
+        if not rows:
+            return
+        vikunja = vikunja_for(space)
+        try:
+            if await task_rules.refresh(rows, vikunja, config.utc_task_cache_seconds, space.name):
+                await s.commit()
+        finally:
+            await vikunja.close()
+
     # ------------------------------------------------------------------------------------------------ calls
     @router.get('/spaces')
     async def list_spaces(who=Depends(current)) -> dict:
         _, user = who
-        return {'spaces': [{'name': sp.name, 'kind': sp.kind, 'channels': sp.channels()}
-                           for sp in spaces_of(spaces(), user.username)]}
+        return {'spaces': [{'name': sp.name, 'kind': sp.kind, 'channels': sp.channels(),
+                            'tasks': sp.tasks is not None} for sp in spaces_of(spaces(), user.username)]}
 
     @router.get('/{space_name}/threads/contacts')
     async def threads_by_contact(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
@@ -213,6 +248,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         idents = select(UtcIdentity.id).where(UtcIdentity.person_id == row.id)
         rows = (await s.execute(select(UtcItem).where(UtcItem.identity_id.in_(idents))
                                 .order_by(UtcItem.sent_at).limit(LIST_LIMIT))).scalars().all()
+        await fresh_tasks(s, space, [r.id for r in rows])
         return {'person': await card(s, row), 'items': await items_out(s, list(rows))}
 
     @router.get('/{space_name}/subjects/{subject_id}/items')
@@ -225,6 +261,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         ids = select(UtcItemSubject.item_id).where(UtcItemSubject.subject_id == subj.id)
         rows = (await s.execute(select(UtcItem).where(UtcItem.id.in_(ids)).order_by(UtcItem.sent_at))
                 ).scalars().all()
+        await fresh_tasks(s, space, [r.id for r in rows])
         return {'subject': {'id': str(subj.id), 'name': subj.name}, 'items': await items_out(s, list(rows))}
 
     @router.get('/{space_name}/requests')
@@ -508,6 +545,86 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         await s.commit()
         logs.event('utc_reply_sent', user=who[1].id, space=space.name, source=row.source)
         return (await items_out(s, [out]))[0]
+
+    # --- tasks from messages, into the space's Vikunja
+    @router.get('/{space_name}/items/{item_id}')
+    async def get_item(space_name: str, item_id: uuid.UUID, who=Depends(current), s: AsyncSession = Depends(db)
+                       ) -> dict:
+        """One item (the web client opens its thread from a task's link back)."""
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        await fresh_tasks(s, space, [row.id])
+        return (await items_out(s, [row]))[0]
+
+    @router.post('/{space_name}/items/{item_id}/task')
+    async def make_task(space_name: str, item_id: uuid.UUID, body: TaskIn, who=Depends(current),
+                        s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        if not space.tasks:
+            raise Refusal('utc_tasks_unavailable', 409)
+        # The item's row is locked while the task is made, so two clicks make one task (PostgreSQL).
+        row = (await s.execute(select(UtcItem).where(UtcItem.id == item_id).with_for_update())).scalar_one_or_none()
+        if row is None or row.space != space.name:
+            raise Refusal('utc_not_found', 404)
+        if row.kind != 'message':
+            raise Refusal('utc_task_not_possible', 409)
+        if body.title is not None and body.title.strip():
+            title = task_rules.clean_title(body.title)
+            if title is None:
+                raise Refusal('utc_task_title_invalid')
+        elif body.title is not None and body.title != '':
+            raise Refusal('utc_task_title_invalid')
+        else:
+            title = task_rules.default_title(row)
+        try:
+            due = task_rules.parse_due(body.due)
+        except ValueError:
+            raise Refusal('utc_task_due_invalid') from None
+        vikunja = vikunja_for(space)
+        try:
+            if not body.again:
+                existing = list((await s.execute(select(UtcItemTask).where(
+                    UtcItemTask.item_id == row.id, UtcItemTask.space == space.name).order_by(UtcItemTask.created_at)
+                    )).scalars())
+                await task_rules.refresh(existing, vikunja, config.utc_task_cache_seconds, space.name)
+                visible = [t for t in existing if not t.gone]
+                if visible:
+                    await s.commit()
+                    return {'task': task_rules.task_out(visible[0]), 'created': False}
+            ident = await s.get(UtcIdentity, row.identity_id) if row.identity_id else None
+            person_row = await s.get(UtcPerson, ident.person_id) if ident else None
+            sender = row.sender_name or (person_row.name if person_row else '')
+            text = task_rules.description(row, task_rules.link_back(config.deployment.origin, space.name, row.id),
+                                          config.utc_task_excerpt_chars, sender)
+            try:
+                made = await make_in_vikunja(vikunja, space, title, text, due)
+            except TaskError as error:
+                logs.event('utc_task_failed', logging.WARNING, space=space.name, code=error.kind)
+                raise Refusal('utc_tasks_unreachable', 502) from None
+        finally:
+            await vikunja.close()
+        task = UtcItemTask(id=uuid.uuid4(), space=space.name, item_id=row.id, task_id=int(made['id']),
+                           link=vikunja.link(int(made['id'])), created_by=who[1].username[:64], title=title)
+        task_rules.remember(task, made)
+        s.add(task)
+        await s.commit()
+        logs.event('utc_task_made', user=who[1].id, space=space.name, source=row.source)
+        return {'task': task_rules.task_out(task), 'created': True}
+
+    async def make_in_vikunja(vikunja: Vikunja, space: Space, title: str, text: str, due) -> dict:
+        project = await vikunja.project()
+        try:
+            await vikunja.share(project, space.owners)
+        except TaskError as error:  # the task is still made; the share is tried again next time
+            logs.event('utc_task_share_failed', logging.WARNING, space=space.name, code=error.kind)
+        try:
+            return await vikunja.create(project, title, text, due)
+        except TaskError as error:
+            if error.kind not in ('vikunja_http_403', 'vikunja_http_404'):
+                raise
+        # The project was deleted or archived in Vikunja: find or make it again, once.
+        task_rules._projects.pop(vikunja.url, None)
+        return await vikunja.create(await vikunja.project(), title, text, due)
 
     # --- search, within one space
     @router.get('/{space_name}/search')

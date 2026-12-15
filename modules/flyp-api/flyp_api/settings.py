@@ -61,6 +61,11 @@ SETTINGS: dict[str, Setting] = {s.name: s for s in (
             "Largest attachment filed into the space's Nextcloud or Paperless; larger ones stay in their source"),
     Setting('utc_attachment_poll_seconds', 30, 5, 600, 'seconds',
             'How often waiting attachments are filed (and Paperless asked whether it took a document in)'),
+    Setting('utc_task_excerpt_chars', 300, 0, 2000, 'characters',
+            "Message text copied into a task's description when a task is made from it (0: none, only the link back)"),
+    Setting('utc_task_cache_seconds', 60, 0, 3600, 'seconds',
+            "How long a task's title, due date and done state, as read from the space's Vikunja, are shown before "
+            'an opened thread asks Vikunja again (0: every time)'),
 )}
 
 

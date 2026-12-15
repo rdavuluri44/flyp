@@ -7,7 +7,8 @@ Every form of a person's communication in one place, threaded **by contact and b
 from WhatsApp and Telegram), the screener, subjects and tags, replies, the web screens, (second slice) reading
 and answering **end-to-end encrypted** Matrix rooms through the space's own encrypting Matrix device, and (third
 slice) **search** across a space's threads and **attachments as links**, filed into the space's own Nextcloud and
-Paperless-ngx.
+Paperless-ngx, and (fourth slice) **tasks from messages**: any mail or chat message becomes a task in the space's own
+Vikunja, linked both ways.
 
 - **A person using Flyp** reads their threads, accepts or blocks new senders, ties a contact's addresses and chat
   accounts together, files messages into subjects and replies, in the web client.
@@ -42,8 +43,15 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
      name. It issues an app password "Flyp UTC" once (`files-token`, replaced only when Nextcloud refuses it);
    - for documents, copies the space's Paperless administrator secret (made by the apps part) for the API's
      container user;
+   - for tasks, in the space's Vikunja: the UTC's own account `flyp-utc`, made once with Vikunja's command line
+     (`vikunja user create`) with a random password nobody keeps (password sign-in is off in Vikunja here, so nobody
+     can sign in as it); its API token "Flyp UTC" (`tasks-token`), written into Vikunja's token table the way Vikunja
+     stores one, because Vikunja issues tokens only to a signed-in person (see "Logic" and the register of our changes
+     to upstream apps), checked with a read and replaced only when Vikunja refuses it; the project "From messages",
+     shared with write permission with each owner who already has a Vikunja account;
    - writes `spaces.json` (names, addresses, paths, the encryption worker's address; no secrets).
-   It prints one line per space: `mail ready; chat …; files …; documents …`. `deploy.sh` also makes the internal secret (`utc-internal`)
+   It prints one line per space: `mail ready; chat …; files …; documents …; tasks …` (for tasks, for example
+   `exists, kept, project ready, waiting for the first sign-in of demo1`). `deploy.sh` also makes the internal secret (`utc-internal`)
    shared by the API and the encryption worker, and the crypto store folder (`utc-crypto`, mode 700).
 2. Check that `flyp-utc` runs and its log shows `utc_worker_started` and `utc_taken_in` lines, and that
    `flyp-utc-crypto` is healthy and logs `utc_crypto_syncing` for each space (`store: new` the first time, `restored`
@@ -154,6 +162,34 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 7. Once filed, the UTC keeps no way back to the original (the JMAP blob id or the chat file's address and key are
    cleared). Removing the message later does not remove the filed copy: it belongs to the space's files now.
 
+### Tasks from messages (fourth slice)
+
+1. In a thread, every message (mail or chat, also one waiting in Requests) has **Make a task**, when the space has a
+   task list (Vikunja). It opens two fields: the title (left empty: the mail's subject, or the chat message's first
+   line, at most 80 characters) and an optional due date. **Make task** sends it.
+2. The task goes into the project **From messages** in the space's Vikunja. The project belongs to the UTC's own
+   Vikunja account (`flyp-utc`) and is shared, with write permission, with each owner of the space: they see it in
+   Vikunja next to their own projects, can change, finish or move its tasks.
+3. The task's description holds a short excerpt of the message (at most `utc_task_excerpt_chars`, the stored text of
+   the message, else its preview), who sent it, on which channel and when, and a link **Open the message in Flyp**
+   (`https://app.<domain>/?utc=<space>&item=<id>`), which opens the message's thread in the web client after sign-in.
+   No mail address, no attachment, nothing beyond the excerpt.
+4. One message, one task: **Make a task** again on the same message returns the task it already has ("This message
+   already has the task …"). Once a message has a task the action reads **Make another task**, which makes a second
+   one on purpose. A task deleted in Vikunja shows as "no longer in your task list", and the next **Make a task**
+   makes a new one.
+5. The thread shows each message's tasks as chips: "To do: Book the hall, due 24 Dec", "Done: …", each a link to the
+   task in Vikunja. The title, due date and done state are read from Vikunja when the thread is opened, at most every
+   `utc_task_cache_seconds` per task; in between, and when Vikunja does not answer, the last known state is shown.
+6. A due date given as a day is kept as noon UTC of that day, so it shows as the same day anywhere from UTC-11 to
+   UTC+11; Vikunja shows it with its own time zone.
+7. **Owners' Vikunja accounts** appear only at their first sign-in to the space's Vikunja through authentik. Until
+   then the project is not shared with them; the share is tried again each time a task is made (the API finds the
+   owner by their Vikunja username, which is their authentik username) and at each run of `utc_access.py` (which also
+   finds an owner whose username Vikunja had to change, by their authentik subject).
+8. **Not in this slice:** finding tasks in incoming messages by themselves (dates, "please", "by Friday"). That is the
+   next step: a suggestion on the item ("This looks like a task: make it?"), never a task made without the person.
+
 ### Replies go back the way the item came
 
 1. **Reply** on an item opens the reply box, which says how it will travel ("by mail to …", "in the same WhatsApp
@@ -183,6 +219,12 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
   starts with a new identity, and earlier encrypted messages stay unreadable to it.
 - **A JMAP state is too old** (`cannotCalculateChanges`): the worker starts that space again from the first-import
   window.
+- **Vikunja does not answer or refuses the token:** **Make a task** fails with `utc_tasks_unreachable` and nothing is
+  recorded; the API logs `utc_task_failed` with the kind (`vikunja_unreachable`, `vikunja_token_refused`,
+  `vikunja_http_<status>`). Threads still open, with the tasks' last known state (`utc_task_read_failed` in the log).
+  For a refused token, run `utc_access.py` again: it issues a new one.
+- **The project "From messages" was deleted or archived in Vikunja:** the next task makes it again (and shares it
+  again); earlier tasks in the deleted project show as "no longer in your task list".
 
 ## The rules (logic)
 
@@ -212,6 +254,15 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | Inline layout images (with a Content-ID) are not attachments | UTC helper, 15 December 2026 (P9): logos and signatures would fill the photos |
 | A person's space files into the owner's own Nextcloud account (made ahead of the first sign-in if needed); a family space into its own account, shared with its owners | UTC helper, 15 December 2026 (P9): photos belong in the person's own timeline; the family's in the family's, seen by both |
 | Paperless documents filed by the UTC have no owner (they belong to the space) | UTC helper, 15 December 2026 (P9): only the space's owners can sign in to its Paperless; the administrator account is only the hand that uploads |
+| Any mail or chat message can become a task in the space's own Vikunja, linked both ways; the index keeps the link and the task's last known state | P9 fourth slice brief, 16 December 2026; design ("tasks from messages") |
+| The UTC has its own Vikunja account (`flyp-utc`, made with Vikunja's command line, no usable password) and an API token written into Vikunja's token table | the person running P9, 16 December 2026 (review queue 39 and 40): Vikunja here signs people in through authentik only and issues tokens only to a signed-in person; neither owner's own account can stand for a family space |
+| The token may only read and make projects, share a project, look a user up, make and read tasks; it expires after five years and is replaced when refused | UTC helper, 16 December 2026 (P9): least privilege for what the UTC does; a short life would only add an outage when nobody runs `utc_access.py` in time |
+| Tasks go into one project "From messages", owned by the UTC's account and shared with each owner (write) | UTC helper, 16 December 2026 (P9): the owners see one place for tasks from messages next to their own projects; a family's tasks are seen by both |
+| An owner is found in Vikunja by username (the API) or by authentik subject, then username (`utc_access.py`) | UTC helper, 16 December 2026 (P9): Vikunja's user search matches usernames only; Vikunja gives a random name when the username is taken |
+| One task per message unless another is asked for; a task no longer visible in Vikunja can be made again | UTC helper, 16 December 2026 (P9): a double click or a second visit must not make duplicates |
+| A default title is the mail's subject or the chat message's first line (80 characters); a typed title is one line of at most 250 characters (Vikunja's limit) | UTC helper, 16 December 2026 (P9) |
+| A due date given as a day is kept as noon UTC | UTC helper, 16 December 2026 (P9): the same calendar day from UTC-11 to UTC+11 without knowing the person's time zone |
+| The description carries at most `utc_task_excerpt_chars` of the message and a link back, never more | P9 fourth slice brief (no full message bodies beyond a capped excerpt) |
 
 ## In the code
 
@@ -226,8 +277,9 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | Calls and refusals | `flyp_api/utc/routes.py` |
 | Search | `flyp_api/utc/search.py` (`words`, `ts_query`, `items`, `people`, `subjects`); the column `body` and, on PostgreSQL, `search_vector` with its GIN index (migration `0003_utc_search_attachments.py`) |
 | Attachments | `flyp_api/utc/attachments.py` (`mail_attachments`, `chat_attachment`, `classify`, `decrypt_media`, `Nextcloud`, `Paperless`, `Filer`, `file_once`), table `UtcAttachment`; the loop `attachments_loop` in `worker.py`; access made by `deployment/web/utc_access.py` |
-| Web screens | `modules/web/src/lib/Utc.svelte` (search box and results, attachment links), `modules/web/src/lib/utc.ts` (`search`, `searchable`, `attachmentStatus`) |
-| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
+| Tasks from messages | `flyp_api/utc/tasks.py` (`Vikunja`: `project`, `share`, `create`, `task`; `default_title`, `clean_title`, `parse_due`, `description`, `link_back`, `refresh`), table `UtcItemTask` (migration `0004_utc_item_tasks.py`), calls `make_task` and `get_item` in `routes.py`; access made by `deployment/web/utc_access.py` (`ensure_vikunja_account`, `issue_tasks_token`, `ensure_tasks_token`, `ensure_tasks_project`) |
+| Web screens | `modules/web/src/lib/Utc.svelte` (search box and results, attachment links, "Make a task" and the task chips, opening a thread from a task's link back), `modules/web/src/lib/utc.ts` (`search`, `searchable`, `attachmentStatus`, `makeTask`, `taskLabel`, `linkedItem`) |
+| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `test_utc_tasks.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
 
 **Calls** (all under `/api/utc`, signed in; `<space>` is one of the user's spaces): `GET spaces`;
 `GET <space>/threads/contacts`, `/threads/subjects`, `/requests`, `/junk`, `/subjects`, `/counts`;
@@ -236,9 +288,12 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 `PUT <space>/people/<id>` (`{name}`); `POST <space>/identities/<id>/unlink`; `POST <space>/subjects` (`{name}`);
 `POST <space>/items/<id>/subjects` (`{name}`), `DELETE …/subjects/<subject id>`; `POST <space>/items/<id>/tags`
 (`{tag}`), `DELETE …/tags/<tag>`; `POST <space>/items/<id>/not-junk`; `POST <space>/items/<id>/reply` (`{text}`);
-`GET <space>/search?q=<words>` (answer `{query, items, people, subjects}`; items carry their `attachments`). Every
-item in every answer carries `attachments`: `{id, name, media_type, size, kind (photo, document, file), state
-(waiting, processing, filed, skipped, failed), target (nextcloud, paperless), link, reason}`.
+`GET <space>/search?q=<words>` (answer `{query, items, people, subjects}`; items carry their `attachments`);
+`GET <space>/items/<id>` (one item, its tasks read again); `POST <space>/items/<id>/task` (`{title?, due?, again?}`;
+answer `{task, created}`). `GET spaces` says per space whether it has `tasks`. Every item in every answer carries
+`attachments`: `{id, name, media_type, size, kind (photo, document, file), state (waiting, processing, filed, skipped,
+failed), target (nextcloud, paperless), link, reason}` and `tasks`: `{id, title, due, done, gone, link, checked_at}`
+(the last known state; the thread calls read it again from Vikunja).
 
 **Internal calls** (internal network only; the proxy does not route `/internal`, a request carrying
 `X-Forwarded-For` is refused, and both sides check the internal secret `utc-internal` in constant time):
@@ -261,6 +316,11 @@ space's state).
 | `utc_reply_not_possible` | 409 | The item cannot be answered (an invitation, an encrypted message, a source the space does not have) |
 | `utc_search_invalid` | 400 | A search of fewer than 2 or more than 200 characters, or with no letter or digit |
 | `utc_source_unavailable` | 502 | The mail server, Matrix or the encryption worker refused or did not answer; nothing was sent |
+| `utc_tasks_unavailable` | 409 | Making a task in a space without a task list (no Vikunja in `spaces.json`) |
+| `utc_task_not_possible` | 409 | Making a task from a chat invitation or an unreadable encrypted message |
+| `utc_task_title_invalid` | 400 | A typed task title that is blank or longer than 250 characters |
+| `utc_task_due_invalid` | 400 | A due date that is not a date (`2026-12-24`) or a date and time with its offset, or lies outside 2000 to 2100 |
+| `utc_tasks_unreachable` | 502 | The space's Vikunja did not answer, refused the UTC's token or refused the task; nothing was recorded |
 | `utc_intake_refused` | 401 | Intake: no or wrong internal secret, or the request came through the proxy |
 | `utc_intake_invalid` | 400 | Intake: the body is not JSON of the right shape, or larger than 8 MB |
 | `utc_crypto_refused` | 401 | Worker: no or wrong internal secret, or the request came through a proxy |
@@ -290,6 +350,8 @@ screen exists; a value out of range stops the service at start):
 | `utc_search_max_results` | 50 | 10 to 200 results | the server's admin |
 | `utc_attachment_max_mb` | 25 | 1 to 200 MB | the server's admin |
 | `utc_attachment_poll_seconds` | 30 | 5 to 600 seconds | the server's admin |
+| `utc_task_excerpt_chars` | 300 | 0 to 2000 characters (0: no message text in the task, only who, when and the link back) | the server's admin |
+| `utc_task_cache_seconds` | 60 | 0 to 3600 seconds (0: read from Vikunja every time a thread opens) | the server's admin |
 
 The last three belong to the encryption worker (`modules/utc-matrix-crypto/src/settings.mjs`, same rules: a value out
 of range stops it at start); it also reads `utc_chat_wait_seconds`.
@@ -298,7 +360,10 @@ of range stops it at start); it also reads `utc_chat_wait_seconds`.
 `utc_source_failed` (space, source, error kind), `utc_join_failed`, `utc_person_accepted`, `utc_person_blocked`,
 `utc_identity_linked`, `utc_reply_sent`, `utc_reply_failed`, `utc_attachments_filed` (space, count),
 `utc_attachment_failed` (space, kind, code, count of tries), `utc_share_failed` (code),
-`utc_document_owner_kept` (space, code: Paperless filed the document but kept the uploading account as its owner); `flyp-utc-crypto`: `utc_crypto_started`,
+`utc_document_owner_kept` (space, code: Paperless filed the document but kept the uploading account as its owner),
+`utc_task_made` (user, space, source), `utc_task_failed` (space, code), `utc_task_read_failed` (space, code),
+`utc_task_gone` (space), `utc_task_project_made`, `utc_task_project_shared` (count), `utc_task_share_failed` (space,
+code); `flyp-utc-crypto`: `utc_crypto_started`,
 `utc_crypto_syncing` (space, store new or restored), `utc_handed_on` (space, count), `utc_intake_failed` (code),
 `utc_crypto_sent`, `utc_join_failed`, `utc_source_failed`, `utc_crypto_store_failed`. Never a sender, subject or text;
 matrix-js-sdk's own debug and info lines (which name rooms and events) are switched off. File names are never
@@ -326,8 +391,7 @@ logged either.
   secret. A narrower access (a service account with only the right to act as the mailbox) needs a Stalwart change
   or an OAuth client for services; to be revisited.
 - **No push yet:** mail is polled (`utc_mail_poll_seconds`); JMAP push (EventSource) and the browser refreshing by
-  itself come later. Tasks and payments from messages, SMS, scanned mail and sharing between spaces are later
-  slices.
+  itself come later. Payments from messages, SMS, scanned mail and sharing between spaces are later slices.
 - **Search and attachments cover what is taken in from this slice on.** Items indexed earlier keep their preview
   only for search, and their attachments are not noted (mail taken in again from the start, for example after a lost
   cursor, fills both in).
@@ -340,6 +404,19 @@ logged either.
 - **Memories** indexes new photos on its own schedule; the check only confirms the file is in `Photos/From messages`.
 - **Encrypted chat files** are decrypted and filed (unit tests with real AES-CTR); the end-to-end check sends a photo
   in an unencrypted room only, since demo2's encrypting test client does not send files yet.
+
+- **Tasks rely on Vikunja's own token table** (Vikunja 2.8.0): `utc_access.py` writes the token row itself. An
+  upgrade of Vikunja re-checks it (register of our changes to upstream apps); if Vikunja changes how it stores tokens,
+  `utc_access.py` reports "issued, not accepted by Vikunja" and tasks are refused until it is changed.
+- **Sharing with owners was not tried end to end:** on the test system nobody has signed in to a space's Vikunja yet,
+  so no owner account exists and the project is not shared (the unit tests cover the share; the end-to-end check
+  covers everything else). Finding an owner by authentik subject assumes the tasks sign-in uses authentik's default
+  subject (the hashed user id), as the chat sign-in does.
+- **The API finds owners by username only**; an owner whose Vikunja username had to change gets the share at the next
+  run of `utc_access.py`.
+- **The project is found by its title** among the UTC account's projects; an owner who renames it gets a new
+  "From messages" at the next task (earlier tasks stay where they are).
+- **No automatic detection** of tasks in messages yet (the next step, see the workflow).
 
 ## SOPs and related guides
 

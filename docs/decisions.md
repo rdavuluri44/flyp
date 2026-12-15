@@ -3,6 +3,45 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
+## 2026-12-16
+
+### UTC tasks from messages: into each space's Vikunja, through the UTC's own account and a token we write (P9)
+
+- **Asked (16 December 2026, P9 fourth slice):** a mail or chat message becomes a task in the space's own Vikunja,
+  linked both ways; the thread shows the task's title, due date and done state. Vikunja here has no password sign-in,
+  so the UTC had no API token (review queue 39). The approach was decided by the person running P9 for the owner
+  ("don't wait on me"); each choice is in the owner's review queue.
+- **What:** `POST /api/utc/<space>/items/<id>/task` (`{title?, due?, again?}`) makes the task in the project "From
+  messages" of the space's Vikunja: the title is the mail's subject or the chat message's first line unless typed, the
+  description a capped excerpt (`utc_task_excerpt_chars`), who sent it, when, and a link back to the thread in the
+  web client. The index keeps the link (table `utc_item_tasks`, migration `0004`) with the task's last known title,
+  due date and done state; an opened thread reads them again after `utc_task_cache_seconds`. One task per message
+  unless another is asked for (the item's row is locked while the task is made). Refusals: `utc_tasks_unavailable`,
+  `utc_task_not_possible`, `utc_task_title_invalid`, `utc_task_due_invalid`, `utc_tasks_unreachable`, and
+  `utc_not_found` for an item not in the space. The web client has "Make a task" on each message and task chips in
+  the thread; a task's link back (`/?utc=<space>&item=<id>`) opens the message's thread.
+- **Access, why this way:** Vikunja 2.8 issues API tokens only to a signed-in person, and its sessions need a browser
+  sign-in through authentik. Options: (a) the UTC's own account made with Vikunja's command line and its token
+  written into Vikunja's token table the way Vikunja stores one (chosen); (b) a token issued by an owner in Vikunja's
+  screens and handed to the server (a manual step per space and owner, and a family space has two owners);
+  (c) a local password sign-in for a service account (needs password sign-in switched on for the whole Vikunja,
+  which the apps part turned off on purpose); (d) Vikunja's "bot" users (they need an owner account that is signed
+  in). (a) needs no person and no change to how people sign in; its cost is reliance on Vikunja's internal table, kept
+  in the register of our changes to upstream apps with the upgrade action "re-check".
+- **Token:** least privilege for what the UTC does (keys from `GET /api/v1/routes`): read and make projects, share a
+  project, look a user up, make and read tasks. Five years' expiry (Vikunja requires one; the token never leaves the
+  server and is replaced whenever Vikunja refuses it, so a short life would only add an outage). Kept in the secret
+  store as `tasks-token` (root, 0400), copied for the API's container user.
+- **Sharing:** the project belongs to `flyp-utc` and is shared with write permission with each owner who has a
+  Vikunja account (made at their first sign-in through authentik): by `utc_access.py` (owner found by authentik
+  subject, else username) and by the API when a task is made (username, through Vikunja's user search).
+- **Not in this slice:** detecting tasks in incoming messages by themselves (next step: a suggestion the person
+  confirms).
+- **Advisories checked (16 December 2026):** no new library or image. Vikunja 2.8.0 is the version the apps part pins
+  and checked (P3); this slice calls its API and writes one table row.
+- **Where (SOP, guide):** `docs/guides/unified-threaded-communication.md` ("Tasks from messages"); register
+  `docs/upstream-customizations.md` ("Vikunja"); module README `modules/flyp-api/README.md`; `deployment/web/README.md`.
+
 ## 2026-12-15
 
 ### UTC search and attachments as links: PostgreSQL full-text search; files into the space's Nextcloud and Paperless (P9)

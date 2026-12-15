@@ -12,7 +12,8 @@ the key-wrapping design is in `docs/decisions.md`.
 It also holds each space's **Unified Threaded Communication (UTC)** index and runs, in a second container from the
 same image, the worker that takes in each space's mail (JMAP) and Matrix chats and files their attachments into the
 space's own Nextcloud and Paperless-ngx (the index keeps links only). Search across one space's threads is a call
-here too (PostgreSQL full-text search). The workflow, rules, calls and
+here too (PostgreSQL full-text search), and so is turning a message into a task in the space's own Vikunja (the
+index keeps the link and the task's last known state). The workflow, rules, calls and
 refusal codes are in [the UTC guide](../../docs/guides/unified-threaded-communication.md).
 
 What the server holds: public keys of passkeys, one wrapped (encrypted) copy of the space key per passkey, a random
@@ -73,6 +74,8 @@ deployment's environment; an empty value means the default.
 | `FLYP_UTC_SEARCH_MAX_RESULTS` | 50 | 10 to 200 results | Most messages (and people, and subjects) one search returns |
 | `FLYP_UTC_ATTACHMENT_MAX_MB` | 25 | 1 to 200 MB | Largest attachment filed into the space's Nextcloud or Paperless; larger ones stay in their mail or chat |
 | `FLYP_UTC_ATTACHMENT_POLL_SECONDS` | 30 | 5 to 600 seconds | How often waiting attachments are filed and Paperless's tasks checked |
+| `FLYP_UTC_TASK_EXCERPT_CHARS` | 300 | 0 to 2000 characters | Message text copied into a task made from it (0: only who sent it, when, and the link back) |
+| `FLYP_UTC_TASK_CACHE_SECONDS` | 60 | 0 to 3600 seconds | How long a task's title, due date and done state, as read from Vikunja, are shown before an opened thread asks again |
 
 ### Deployment values (not settings)
 
@@ -86,7 +89,7 @@ deployment's environment; an empty value means the default.
 | `FLYP_SERVER_SECRET_FILE` | File holding a random secret used to make up sign-in options for unknown names |
 | `FLYP_COOKIE_SECURE` | `1` (default): the session cookie is `__Host-flyp`, Secure. `0` only for plain-HTTP tests |
 | `FLYP_STATIC_DIR` | Folder of the built web client; set in the image |
-| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, the encryption worker serving it, its Nextcloud and Paperless for attachments, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
+| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, the encryption worker serving it, its Nextcloud and Paperless for attachments, its Vikunja for tasks, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
 | `FLYP_UTC_INTERNAL_SECRET_FILE` | File holding the internal secret shared with the encryption worker (`modules/utc-matrix-crypto`): the worker's intake (`/internal/utc/...`) and the API's calls to the worker. Without it the intake refuses everything |
 
 Secrets (database password, server secret, each space's mail and Matrix access) are files generated on the server, never settings and never in the
@@ -128,7 +131,9 @@ settings, logs and that the migrations match the models. `tests/test_utc.py` run
 against in-memory servers (`tests/utc_fakes.py`): taking in, the screener, contact cards, subjects and reply routing;
 `tests/test_utc_search.py` the search (one space only, every word, Junk left out); `tests/test_utc_attachments.py`
 filing into fake Nextcloud and Paperless servers (only known senders, the right app per type, no duplicates when taken
-in or filed again, encrypted chat files decrypted, too large left in place).
+in or filed again, encrypted chat files decrypted, too large left in place); `tests/test_utc_tasks.py` tasks from
+messages against a fake Vikunja (one task per item unless another is asked for, the excerpt cap and link back, the
+share with owners once they have an account, done state read again after the cache time, every refusal).
 `tests/e2e_utc.py` is the end-to-end check on the test system (`deployment/web/e2e-utc.sh`).
 
 ## Licence

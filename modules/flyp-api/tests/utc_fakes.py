@@ -274,3 +274,66 @@ class FakePaperless:
             self.documents[int(m[1])].update(json.loads(request.content))
             return httpx.Response(200, json=self.documents[int(m[1])])
         return httpx.Response(404)
+
+
+class FakeVikunja:
+    """Vikunja 2.8's API (v1) as the UTC's account `flyp-utc`, in memory: projects, tasks, users, project shares."""
+
+    TOKEN = 'tk_' + '0' * 40
+
+    def __init__(self, me: str = 'flyp-utc'):
+        self.me = me
+        self.users: dict[str, int] = {me: 1}
+        self.projects: dict[int, dict] = {1: {'id': 1, 'title': 'Inbox', 'owner': {'username': me},
+                                              'is_archived': False}}
+        self.tasks: dict[int, dict] = {}
+        self.shares: dict[int, list[str]] = {}
+        self.next_task = 40
+        self.down = False
+        self.calls: list[tuple[str, str]] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError('down', request=request)
+        if request.headers.get('authorization') != 'Bearer ' + self.TOKEN:
+            return httpx.Response(401, json={'code': 11})
+        path, method = request.url.path, request.method
+        self.calls.append((method, path))
+        body = json.loads(request.content) if request.content else {}
+        if path == '/api/v1/projects' and method == 'GET':
+            return httpx.Response(200, json=list(self.projects.values()))
+        if path == '/api/v1/projects' and method == 'PUT':
+            pid = max(self.projects) + 1
+            self.projects[pid] = {'id': pid, 'title': body['title'], 'owner': {'username': self.me},
+                                  'is_archived': False}
+            return httpx.Response(201, json=self.projects[pid])
+        m = re.match(r'^/api/v1/projects/(\d+)/(tasks|users)$', path)
+        if m:
+            pid = int(m[1])
+            if pid not in self.projects:
+                return httpx.Response(404, json={'code': 3001})
+            if m[2] == 'tasks' and method == 'PUT':
+                self.next_task += 1  # ids are never used again, as in Vikunja
+                tid = self.next_task
+                self.tasks[tid] = {'id': tid, 'project_id': pid, 'title': body['title'],
+                                   'description': body.get('description', ''), 'done': False,
+                                   'due_date': body.get('due_date', '0001-01-01T00:00:00Z')}
+                return httpx.Response(201, json=self.tasks[tid])
+            if m[2] == 'users' and method == 'GET':
+                return httpx.Response(200, json=[{'username': u} for u in self.shares.get(pid, [])])
+            if m[2] == 'users' and method == 'PUT':
+                assert body['permission'] == 1
+                self.shares.setdefault(pid, []).append(body['username'])
+                return httpx.Response(201, json=body)
+        m = re.match(r'^/api/v1/tasks/(\d+)$', path)
+        if m and method == 'GET':
+            task = self.tasks.get(int(m[1]))
+            return httpx.Response(200, json=task) if task else httpx.Response(404, json={'code': 4002})
+        if path == '/api/v1/users' and method == 'GET':
+            wanted = request.url.params['s'].lower()
+            return httpx.Response(200, json=[{'id': i, 'username': u} for u, i in self.users.items()
+                                             if u.lower() == wanted])
+        return httpx.Response(404, json={'code': 404})
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
