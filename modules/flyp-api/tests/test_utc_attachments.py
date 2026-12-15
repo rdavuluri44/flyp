@@ -311,3 +311,12 @@ def test_family_space_shares_its_folders_with_its_owners(tmp_path):
         await http.aclose()
     asyncio.run(go())
     assert nc.shares == [('/Photos/From messages', 'ann'), ('/Photos/From messages', 'ben')]
+
+
+def test_paperless_task_in_both_shapes():
+    assert att_mod.task_outcome({'status': 'SUCCESS', 'related_document': '4', 'result': 'ok'})[:2] == ('SUCCESS', '4')
+    assert att_mod.task_outcome({'status': 'success', 'related_document_ids': [3],
+                                 'result_data': {'document_id': 3}})[:2] == ('SUCCESS', '3')
+    assert att_mod.task_outcome({'status': 'success', 'result_data': {'document_id': 5}})[:2] == ('SUCCESS', '5')
+    assert att_mod.task_outcome({'status': 'started'})[:2] == ('STARTED', None)
+    assert att_mod.task_outcome({'status': 'failure', 'result_data': {'error': 'duplicate'}})[0] == 'FAILURE'

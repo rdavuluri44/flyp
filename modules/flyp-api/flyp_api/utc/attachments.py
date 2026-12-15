@@ -273,6 +273,16 @@ class Nextcloud:
 
 
 # ---------------------------------------------------------------------------------------------------- Paperless
+def task_outcome(row: dict) -> tuple[str, str | None, str]:
+    """Read a Paperless task in either shape: 2.x (`SUCCESS`, `related_document`, `result`) or 3.x (`success`,
+    `related_document_ids`, `result_data.document_id`)."""
+    status = str(row.get('status') or 'PENDING').upper()
+    result = row.get('result_data') if isinstance(row.get('result_data'), dict) else {}
+    ids = row.get('related_document_ids') or []
+    doc = row.get('related_document') or (ids[0] if ids else None) or result.get('document_id')
+    return status, str(doc) if doc is not None else None, str(row.get('result') or result or '')
+
+
 class Paperless:
     """The space's Paperless-ngx API (its administrator account)."""
 
@@ -308,8 +318,7 @@ class Paperless:
         rows = found if isinstance(found, list) else found.get('results') or []
         if not rows:
             return 'PENDING', None, ''
-        row = rows[0]
-        return row.get('status') or 'PENDING', row.get('related_document'), str(row.get('result') or '')
+        return task_outcome(rows[0])
 
     async def unowned(self, doc_id: int | str) -> None:
         """Documents filed by the UTC belong to the space, not to the administrator account that uploaded them:
@@ -377,7 +386,10 @@ class Filer:
     async def check_task(self, att: UtcAttachment) -> None:
         status, doc_id, result = await self.docs.task(att.task)
         if status == 'SUCCESS' and doc_id:
-            await self.docs.unowned(doc_id)
+            try:
+                await self.docs.unowned(doc_id)
+            except FilingError as error:  # filed all the same; the administrator account stays its owner
+                logs.event('utc_document_owner_kept', logging.WARNING, space=self.space.name, code=error.kind)
             return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(doc_id))
         if status == 'FAILURE':
             md5 = json.loads(att.source_ref or '{}').get('md5', '')

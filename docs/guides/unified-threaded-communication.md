@@ -297,7 +297,8 @@ of range stops it at start); it also reads `utc_chat_wait_seconds`.
 **Logs** (`flyp-utc` and `flyp-api`): `utc_worker_started`, `utc_taken_in` (space, source, count),
 `utc_source_failed` (space, source, error kind), `utc_join_failed`, `utc_person_accepted`, `utc_person_blocked`,
 `utc_identity_linked`, `utc_reply_sent`, `utc_reply_failed`, `utc_attachments_filed` (space, count),
-`utc_attachment_failed` (space, kind, code, count of tries), `utc_share_failed` (code); `flyp-utc-crypto`: `utc_crypto_started`,
+`utc_attachment_failed` (space, kind, code, count of tries), `utc_share_failed` (code),
+`utc_document_owner_kept` (space, code: Paperless filed the document but kept the uploading account as its owner); `flyp-utc-crypto`: `utc_crypto_started`,
 `utc_crypto_syncing` (space, store new or restored), `utc_handed_on` (space, count), `utc_intake_failed` (code),
 `utc_crypto_sent`, `utc_join_failed`, `utc_source_failed`, `utc_crypto_store_failed`. Never a sender, subject or text;
 matrix-js-sdk's own debug and info lines (which name rooms and events) are switched off. File names are never
