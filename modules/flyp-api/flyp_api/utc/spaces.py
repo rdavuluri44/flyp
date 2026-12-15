@@ -9,13 +9,21 @@ The deployment writes one JSON file (`FLYP_UTC_SPACES_FILE`); secrets are separa
                  "matrix": {"url": "http://<synapse>:8008", "user_id": "@demo1:<server>",
                             "token_file": "/run/flyp/utc/demo1/matrix",
                             "worker_url": "http://<crypto worker>:8010",
-                            "store_key_file": "/run/flyp/utc/demo1/crypto-key"}}]}
+                            "store_key_file": "/run/flyp/utc/demo1/crypto-key"},
+                 "files": {"url": "http://<space nextcloud>", "public_url": "https://files-<space>.<domain>",
+                           "user": "demo1", "secret_file": "/run/flyp/utc/demo1/files", "share_with": []},
+                 "docs": {"url": "http://<space paperless>:8000", "public_url": "https://docs-<space>.<domain>",
+                          "user": "flyp-admin", "secret_file": "/run/flyp/utc/demo1/docs"}}]}
 
 `mail.login_as` names the mail server's administrator that may act as the mailbox (Stalwart's `<mailbox>%<admin>`
 login); see the guide for why. A space without `matrix` takes in mail only. With `matrix.worker_url` the space's
 Matrix device is the end-to-end encryption worker (`modules/utc-matrix-crypto`): it syncs, decrypts and hands the
 events to the API's intake, and replies and joins go through it; without it, the Python worker syncs (unencrypted
 rooms only).
+
+`files` (the space's Nextcloud, WebDAV as `user` with an app password) and `docs` (the space's Paperless-ngx) are where
+attachments are filed (`attachments.py`); `public_url` makes the links the browser opens. In a family space `user` is
+the space's own Nextcloud account and `share_with` names the owners its "From messages" folders are shared with.
 """
 from __future__ import annotations
 
@@ -54,12 +62,34 @@ class ChatSource:
 
 
 @dataclass(frozen=True)
+class AppTarget:
+    """A space's own app that attachments are filed into (Nextcloud or Paperless-ngx)."""
+    url: str
+    public_url: str
+    user: str
+    secret_file: str
+    share_with: tuple[str, ...] = ()
+
+    def login(self) -> tuple[str, str]:
+        return self.user, Path(self.secret_file).read_text(encoding='utf-8').strip()
+
+
+def _target(row: dict | None) -> AppTarget | None:
+    if not row:
+        return None
+    return AppTarget(row['url'].rstrip('/'), row.get('public_url', row['url']).rstrip('/'), row['user'],
+                     row['secret_file'], tuple(row.get('share_with', ())))
+
+
+@dataclass(frozen=True)
 class Space:
     name: str
     kind: str = 'user'
     owners: tuple[str, ...] = ()
     mail: MailSource | None = None
     matrix: ChatSource | None = None
+    files: AppTarget | None = None
+    docs: AppTarget | None = None
     extra: dict = field(default_factory=dict)
 
     def channels(self) -> dict:
@@ -81,7 +111,8 @@ def parse(data: dict) -> dict[str, Space]:
                             mail.get('login_as', ''), mail['secret_file']) if mail else None,
             matrix=ChatSource(chat['url'].rstrip('/'), chat['user_id'], chat['token_file'],
                               chat.get('worker_url', '').rstrip('/'), chat.get('store_key_file', ''))
-            if chat else None)
+            if chat else None,
+            files=_target(row.get('files')), docs=_target(row.get('docs')))
     return spaces
 
 

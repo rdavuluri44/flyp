@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { client } from './api';
 import { explain } from './messages';
 import { ApiError } from './api';
-import { author, guessKind, inOrder, newestFirst, replyRoute, utc, type Item } from './utc';
+import { attachmentStatus, author, guessKind, inOrder, newestFirst, replyRoute, searchable, size, utc, type Attachment, type Item } from './utc';
 
 function item(over: Partial<Item> = {}): Item {
 	return {
@@ -20,6 +20,7 @@ function item(over: Partial<Item> = {}): Item {
 		person: { id: 'p', name: 'Ann', state: 'known' },
 		subjects: [],
 		tags: [],
+		attachments: [],
 		can_reply: true,
 		...over
 	};
@@ -76,5 +77,37 @@ describe('UTC calls', () => {
 		const fake = async () => new Response(JSON.stringify({ error: 'utc_reply_empty' }), { status: 400 });
 		const u = utc(client(fake as typeof fetch));
 		await expect(u.reply('home', 'i1', ' ')).rejects.toMatchObject({ code: 'utc_reply_empty', status: 400 });
+	});
+});
+
+describe('UTC search and attachments', () => {
+	it('accepts only searchable queries', () => {
+		expect(searchable('tickets')).toBe(true);
+		expect(searchable(' a ')).toBe(false);
+		expect(searchable('!!')).toBe(false);
+		expect(searchable('x'.repeat(201))).toBe(false);
+		expect(searchable('टिकट')).toBe(true);
+	});
+
+	it('says where an attachment is, or why it is not filed', () => {
+		const a: Attachment = { id: 'a', name: 'x.png', media_type: 'image/png', size: 2048, kind: 'photo', state: 'filed',
+			target: 'nextcloud', link: 'https://files.example.test/f/1', reason: '' };
+		expect(attachmentStatus(a)).toBe('in Photos');
+		expect(attachmentStatus({ ...a, kind: 'document', target: 'paperless' })).toBe('in Documents');
+		expect(attachmentStatus({ ...a, state: 'waiting', link: '' }, 'requests')).toMatch(/accept the sender/);
+		expect(attachmentStatus({ ...a, state: 'skipped', reason: 'too_large' })).toMatch(/too large/);
+		expect(size(820)).toBe('820 bytes');
+		expect(size(2048)).toBe('2 KB');
+		expect(size(3 * 1024 * 1024)).toBe('3.0 MB');
+	});
+
+	it('searches inside one space, with the query encoded', async () => {
+		const seen: string[] = [];
+		const fake = async (url: RequestInfo | URL) => {
+			seen.push(String(url));
+			return new Response(JSON.stringify({ query: 'a&b', items: [], people: [], subjects: [] }), { status: 200 });
+		};
+		await utc(client(fake as typeof fetch)).search('home', ' train & tickets ');
+		expect(seen).toEqual(['/api/utc/home/search?q=train%20%26%20tickets']);
 	});
 });

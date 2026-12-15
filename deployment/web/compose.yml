@@ -32,6 +32,8 @@ services:
       FLYP_UTC_PREVIEW_CHARS: ${FLYP_UTC_PREVIEW_CHARS:-}
       FLYP_UTC_JUNK_DAYS: ${FLYP_UTC_JUNK_DAYS:-}
       FLYP_UTC_REPLY_MAX_CHARS: ${FLYP_UTC_REPLY_MAX_CHARS:-}
+      FLYP_UTC_SEARCH_TEXT_CHARS: ${FLYP_UTC_SEARCH_TEXT_CHARS:-}
+      FLYP_UTC_SEARCH_MAX_RESULTS: ${FLYP_UTC_SEARCH_MAX_RESULTS:-}
       # The encryption worker's intake and calls (internal network only; /internal is not routed by the proxy).
       FLYP_UTC_INTERNAL_SECRET_FILE: /run/flyp/utc-internal
     volumes:
@@ -41,14 +43,15 @@ services:
       traefik.enable: 'true'
       traefik.http.routers.flyp-app.rule: Host(`app.${FLYP_TEST_DOMAIN:?}`) && !PathPrefix(`/internal`)
       traefik.http.services.flyp-app.loadbalancer.server.port: '8000'
-  # UTC taking-in: mail (JMAP) and chat (Matrix) of every space into the index. Same image, no web port.
+  # UTC taking-in: mail (JMAP) and chat (Matrix) of every space into the index, and filing attachments into the
+  # space's Nextcloud and Paperless. Same image, no web port.
   utc:
     image: flyp-api:${FLYP_WEB_REVISION:-dev}
     container_name: flyp-utc
     restart: unless-stopped
     depends_on:
       api: {condition: service_healthy}  # the API runs the migrations
-    mem_limit: ${FLYP_UTC_MEMORY:-192m}
+    mem_limit: ${FLYP_UTC_MEMORY:-256m}
     cpus: 0.5
     read_only: true
     tmpfs: [/tmp]
@@ -68,6 +71,9 @@ services:
       FLYP_UTC_FIRST_IMPORT_DAYS: ${FLYP_UTC_FIRST_IMPORT_DAYS:-}
       FLYP_UTC_PREVIEW_CHARS: ${FLYP_UTC_PREVIEW_CHARS:-}
       FLYP_UTC_JUNK_DAYS: ${FLYP_UTC_JUNK_DAYS:-}
+      FLYP_UTC_SEARCH_TEXT_CHARS: ${FLYP_UTC_SEARCH_TEXT_CHARS:-}
+      FLYP_UTC_ATTACHMENT_MAX_MB: ${FLYP_UTC_ATTACHMENT_MAX_MB:-}
+      FLYP_UTC_ATTACHMENT_POLL_SECONDS: ${FLYP_UTC_ATTACHMENT_POLL_SECONDS:-}
     volumes:
       - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
     networks: [flyp]

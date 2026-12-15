@@ -1,6 +1,7 @@
 // The hand-off to the Flyp API's intake: matrix-js-sdk events become plain JSON shaped like a Matrix /sync
 // response's `rooms`, which the API reads with the same code as an unencrypted sync (flyp_api/utc/worker.py,
-// take_rooms). Only what the index uses is handed on; ciphertext never is. Nothing here logs.
+// take_rooms). Only what the index uses is handed on; ciphertext never is (for an encrypted file, its media address
+// and key are, so the API can fetch and file it). Nothing here logs.
 
 const TIMELINE_TYPES = new Set(['m.room.message', 'm.room.encrypted', 'm.room.member']);
 const STATE_TYPES = ['m.room.member', 'm.room.name', 'm.room.encryption'];
@@ -11,9 +12,28 @@ function pick(content, keys) {
   return out;
 }
 
+const MEDIA = new Set(['m.image', 'm.video', 'm.audio', 'm.file']);
+
+/** An encrypted file's description (its media address and the key to open it), nothing else. */
+function fileContent(file) {
+  if (!file || typeof file !== 'object') return undefined;
+  return {
+    url: file.url,
+    key: file.key ? { k: file.key.k } : undefined,
+    iv: file.iv,
+    hashes: file.hashes ? { sha256: file.hashes.sha256 } : undefined,
+  };
+}
+
 function messageContent(content) {
   const out = pick(content, ['msgtype', 'body']);
   if (content && content['m.new_content'] !== undefined) out['m.new_content'] = true; // an edit: the index skips it
+  if (content && MEDIA.has(content.msgtype)) {
+    // A photo or file: the API files it into the space's Nextcloud or Paperless (flyp_api/utc/attachments.py).
+    Object.assign(out, pick(content, ['url', 'filename']));
+    if (content.file) out.file = fileContent(content.file);
+    if (content.info && typeof content.info === 'object') out.info = pick(content.info, ['mimetype', 'size']);
+  }
   return out;
 }
 

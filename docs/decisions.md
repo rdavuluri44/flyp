@@ -3,6 +3,57 @@
 What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives.
 
+## 2026-12-15
+
+### UTC search and attachments as links: PostgreSQL full-text search; files into the space's Nextcloud and Paperless (P9)
+
+- **Asked (15 December 2026, P9 third slice):** search across a space's threads (subject, people, message text), per
+  space only, in the database the UTC index already uses; attachments arriving by mail or chat stored in the space's
+  own Nextcloud (photos, in a folder Memories reads) or Paperless-ngx (documents), the item keeping only a link and
+  basic metadata, idempotent on re-intake. The owner's word: take the agent's recommendation and put each choice in
+  the review queue.
+- **Search, what:** `GET /api/utc/<space>/search?q=` returns people, subjects and messages of that one space. On
+  PostgreSQL a generated `tsvector` column over the subject line, sender, preview and a search-only text (`body`,
+  up to `utc_search_text_chars`), with the `simple` configuration (no stemming) and a GIN index; every word must
+  match as a prefix; best match first. Junk and blocked people's messages are left out; Requests are in. The text is
+  never shown and never logged.
+- **Search, why PostgreSQL full-text search (choosing a tool, point 1 "already covered"):** the index already lives
+  in PostgreSQL 18, which has full-text search with GIN indexes built in: nothing new to run, back up, secure or keep
+  in step with the index, and a search is one query with the space's name in its `WHERE`, so it cannot reach another
+  space. **Alternatives on record:** a search service such as Meilisearch or Typesense (better typo tolerance, but a
+  new service and a second copy of the text to keep in step and per-space keys to manage); `pg_trgm` trigram search
+  (typo tolerant, larger index; can be added to the same table later); asking each source at search time (Stalwart's
+  JMAP text filter, Synapse's `/search`), rejected because Synapse cannot search encrypted rooms and mail and chat
+  would not rank together. `simple` rather than a language configuration because names, addresses and mixed Indian
+  and English text must match as written.
+- **Attachments, what:** mail attachments (RFC 8621 `attachments`, without inline layout images that have a
+  Content-ID) and Matrix media messages (`m.image`, `m.video`, `m.audio`, `m.file`, plain or encrypted; the
+  encryption worker now hands on the media address and the file key) are noted on their item. The worker files them
+  every `utc_attachment_poll_seconds`, only for items in threads (known people, own messages): photos and videos to
+  Nextcloud `Photos/From messages/<year>/<month>/`, PDF and plain text to Paperless, the rest to Nextcloud
+  `Documents/From messages/<year>/<month>/`. The row keeps the name, type, size, state and a link; the way back to
+  the original (blob id, media address, file key) is cleared once done. Larger than `utc_attachment_max_mb`: left in
+  its source. Five failed tries: given up, original left in place.
+- **Idempotent:** one row per item and part (unique); a Nextcloud name carrying a fingerprint of the message and
+  part (`beach (1a2b3c4d).png`), so filing again writes nothing new; Paperless asked for a document with the same
+  checksum before uploading, and a "duplicate" refusal resolved the same way.
+- **Access (deployment):** `utc_access.py` makes, if missing, the Nextcloud account files go into (the owner's own in
+  a person's space; the space's own in a family space, plus the owners', since the family folders are shared with
+  them) with a random password nobody keeps, and issues an app password "Flyp UTC"; Nextcloud's sign-in app adopts
+  such an account at the person's first sign-in through authentik (its default). Paperless is reached with the space's
+  administrator secret; filed documents are made unowned (the space's). Both apps are called on the internal network
+  under their public name (their trusted-host lists).
+- **Owner choices (defaults now, in the review queue):** PostgreSQL full-text search; the search text kept in the index
+  (up to 20,000 characters, 0 switches it off); Junk left out of search; the owner's own Nextcloud account made ahead
+  of the first sign-in; the family's own account with shared folders; PDF and plain text to Paperless, office files to
+  Nextcloud (Paperless here has no Tika to read office files); unowned Paperless documents; 25 MB limit; inline images
+  skipped. Tasks from messages (Vikunja) are not in this slice.
+- **Advisories checked (15 December 2026):** no new library or image. PostgreSQL 18.7, Nextcloud 35.0.4,
+  Paperless-ngx 3.6.0 and cryptography 51.0.1 are those already pinned and checked by P3 and P9; this slice adds no
+  version.
+- **Where (SOP, guide):** `docs/guides/unified-threaded-communication.md` ("Search", "Attachments as links");
+  module README `modules/flyp-api/README.md`; `deployment/web/README.md`.
+
 ## 2026-12-14
 
 ### UTC reads end-to-end encrypted Matrix rooms: a Node.js encryption worker as the space's device (P9)

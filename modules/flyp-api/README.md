@@ -10,7 +10,9 @@ The workflow and its rules are in [the sign-in and locked spaces guide](../../do
 the key-wrapping design is in `docs/decisions.md`.
 
 It also holds each space's **Unified Threaded Communication (UTC)** index and runs, in a second container from the
-same image, the worker that takes in each space's mail (JMAP) and Matrix chats. The workflow, rules, calls and
+same image, the worker that takes in each space's mail (JMAP) and Matrix chats and files their attachments into the
+space's own Nextcloud and Paperless-ngx (the index keeps links only). Search across one space's threads is a call
+here too (PostgreSQL full-text search). The workflow, rules, calls and
 refusal codes are in [the UTC guide](../../docs/guides/unified-threaded-communication.md).
 
 What the server holds: public keys of passkeys, one wrapped (encrypted) copy of the space key per passkey, a random
@@ -43,7 +45,7 @@ are refused with `origin_refused`. Errors are JSON `{"error": "<code>"}`; the co
 | `GET /api/space` | yes | Space state and passkeys |
 | `PUT /api/space/wrapped-keys/{credential_id}` | yes | Stores a wrapped copy for a passkey this session has proved |
 | `PUT /api/duress-pin`, `DELETE /api/duress-pin` | yes | Sets or switches off the duress PIN |
-| `/api/utc/...` | yes | UTC: threads by contact and subject, Requests, Junk, contact cards, subjects and tags, replies (listed in the UTC guide) |
+| `/api/utc/...` | yes | UTC: threads by contact and subject, Requests, Junk, contact cards, subjects and tags, replies, search within a space, attachments as links (listed in the UTC guide) |
 
 ## Configuration
 
@@ -67,6 +69,10 @@ deployment's environment; an empty value means the default.
 | `FLYP_UTC_PREVIEW_CHARS` | 200 | 80 to 500 characters | Length of the preview kept of each message |
 | `FLYP_UTC_JUNK_DAYS` | 30 | 7 to 365 days | Junk items leave the index this long after they arrived |
 | `FLYP_UTC_REPLY_MAX_CHARS` | 10000 | 500 to 100000 characters | Longest reply sent |
+| `FLYP_UTC_SEARCH_TEXT_CHARS` | 20000 | 0 to 100000 characters | Message text kept per item for search only; 0 keeps none (search then covers subjects, people and previews) |
+| `FLYP_UTC_SEARCH_MAX_RESULTS` | 50 | 10 to 200 results | Most messages (and people, and subjects) one search returns |
+| `FLYP_UTC_ATTACHMENT_MAX_MB` | 25 | 1 to 200 MB | Largest attachment filed into the space's Nextcloud or Paperless; larger ones stay in their mail or chat |
+| `FLYP_UTC_ATTACHMENT_POLL_SECONDS` | 30 | 5 to 600 seconds | How often waiting attachments are filed and Paperless's tasks checked |
 
 ### Deployment values (not settings)
 
@@ -80,7 +86,7 @@ deployment's environment; an empty value means the default.
 | `FLYP_SERVER_SECRET_FILE` | File holding a random secret used to make up sign-in options for unknown names |
 | `FLYP_COOKIE_SECURE` | `1` (default): the session cookie is `__Host-flyp`, Secure. `0` only for plain-HTTP tests |
 | `FLYP_STATIC_DIR` | Folder of the built web client; set in the image |
-| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, the encryption worker serving it, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
+| `FLYP_UTC_SPACES_FILE` | `spaces.json` naming each space, its owners, its mail server and Matrix device, the encryption worker serving it, its Nextcloud and Paperless for attachments, and the files holding their secrets (written by `deployment/web/utc_access.py`) |
 | `FLYP_UTC_INTERNAL_SECRET_FILE` | File holding the internal secret shared with the encryption worker (`modules/utc-matrix-crypto`): the worker's intake (`/internal/utc/...`) and the API's calls to the worker. Without it the intake refuses everything |
 
 Secrets (database password, server secret, each space's mail and Matrix access) are files generated on the server, never settings and never in the
@@ -119,7 +125,10 @@ cd modules/flyp-api && python -m pytest -q
 Software passkeys (`tests/softauthn.py`) make real WebAuthn responses (P-256, "none" attestation) and compute PRF
 outputs the way a browser does. The tests cover the PRF rule, key-wrapping storage, session limits, the duress path,
 settings, logs and that the migrations match the models. `tests/test_utc.py` runs the real JMAP and Matrix clients
-against in-memory servers (`tests/utc_fakes.py`): taking in, the screener, contact cards, subjects and reply routing.
+against in-memory servers (`tests/utc_fakes.py`): taking in, the screener, contact cards, subjects and reply routing;
+`tests/test_utc_search.py` the search (one space only, every word, Junk left out); `tests/test_utc_attachments.py`
+filing into fake Nextcloud and Paperless servers (only known senders, the right app per type, no duplicates when taken
+in or filed again, encrypted chat files decrypted, too large left in place).
 `tests/e2e_utc.py` is the end-to-end check on the test system (`deployment/web/e2e-utc.sh`).
 
 ## Licence

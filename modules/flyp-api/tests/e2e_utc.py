@@ -13,7 +13,12 @@ Synapse, it:
    a subject collects items from two people on two channels; replies go back by mail and by chat and arrive;
 5. an end-to-end encrypted room: demo2's own encrypting client (the test person helper, `e2e/person.mjs` of
    modules/utc-matrix-crypto) creates it and writes; the message is encrypted on the wire, lands readable in demo2's
-   thread in demo1's space, the reply from the Flyp API goes out encrypted and demo2's client decrypts it.
+   thread in demo1's space, the reply from the Flyp API goes out encrypted and demo2's client decrypts it;
+6. search (third slice): message text beyond the preview, a chat message, people and subjects are found in demo1's
+   space, a query is refused when too short, and a word only in the family space is not found in demo1's;
+7. attachments (third slice): a photo and a PDF mailed from family land in demo1's Nextcloud (Photos) and Paperless,
+   a photo sent in chat by demo2 lands in Nextcloud, each item keeps a link; taking the mail in again from the start
+   files nothing twice.
 
 The Flyp API user `demo1` made for the check is removed again at the end (the name stays free for the person's real
 passkey). Prints one line per step, never a secret or a message's content beyond the test texts; exits 1 on the
@@ -22,8 +27,12 @@ first failure.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import os
 import smtplib
+import struct
+import zlib
 import sys
 import time
 import uuid
@@ -83,13 +92,16 @@ class Mailbox:
         r.raise_for_status()
         return r.json()['methodResponses']
 
-    def send(self, to: str, subject: str, text: str) -> bool:
+    def send(self, to: str, subject: str, text: str, files: list[tuple[str, str, bytes]] = ()) -> bool:
         """Hand a message from this space's address to the mail front by SMTP. (Sending over JMAP between spaces
         is refused by the sender's own mail server on the test system: see the guide, "Known limits".)"""
         msg = EmailMessage()
         msg['From'], msg['To'], msg['Subject'] = self.address, to, subject
         msg['Message-ID'] = f'<{uuid.uuid4().hex}@{DOMAIN}>'
         msg.set_content(text)
+        for name, kind, data in files:
+            main, sub = kind.split('/')
+            msg.add_attachment(data, maintype=main, subtype=sub, filename=name)
         with smtplib.SMTP('flyp-mail-front', 25, timeout=120) as smtp:
             smtp.send_message(msg)
         return True
@@ -122,6 +134,16 @@ class ChatUser:
     def say(self, room: str, text: str) -> str:
         r = self.c.put(f'/_matrix/client/v3/rooms/{quote(room, safe="")}/send/m.room.message/{uuid.uuid4().hex}',
                        json={'msgtype': 'm.text', 'body': text})
+        r.raise_for_status()
+        return r.json()['event_id']
+
+    def send_image(self, room: str, name: str, data: bytes) -> str:
+        r = self.c.post('/_matrix/media/v3/upload', params={'filename': name}, content=data,
+                        headers={'Content-Type': 'image/png'})
+        r.raise_for_status()
+        r = self.c.put(f'/_matrix/client/v3/rooms/{quote(room, safe="")}/send/m.room.message/{uuid.uuid4().hex}',
+                       json={'msgtype': 'm.image', 'body': name, 'url': r.json()['content_uri'],
+                             'info': {'mimetype': 'image/png', 'size': len(data)}})
         r.raise_for_status()
         return r.json()['event_id']
 
@@ -166,6 +188,76 @@ class Browser:
         return self.c.post('/api/' + path, json=body or {}, headers={'Origin': ORIGIN})
 
 
+# ---------------------------------------------------------------------------------------------------- test files
+def png(tag: str) -> bytes:
+    """A small real PNG (8 x 8, grey), different for every run (the tag is in a text chunk)."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    raw = b''.join(b'\x00' + b'\x80' * 8 for _ in range(8))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 8, 8, 8, 0, 0, 0, 0)) +
+            chunk(b'tEXt', b'Comment\x00' + tag.encode()) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+def pdf(text: str) -> bytes:
+    """A small real one-page PDF with a line of text, different for every run."""
+    stream = f'BT /F1 18 Tf 72 720 Td ({text}) Tj ET'.encode()
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R '
+               b'/Resources << /Font << /F1 5 0 R >> >> >>',
+               b'<< /Length %d >>\nstream\n' % len(stream) + stream + b'\nendstream',
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    out, offsets = bytearray(b'%PDF-1.4\n'), []
+    for n, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b'%d 0 obj\n' % n + body + b'\nendobj\n'
+    xref = len(out)
+    out += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objects) + 1)
+    out += b''.join(b'%010d 00000 n \n' % o for o in offsets)
+    out += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objects) + 1, xref)
+    return bytes(out)
+
+
+class SpaceApps:
+    """demo1's Nextcloud and Paperless, with the access the UTC has (to check what it filed)."""
+
+    def __init__(self, space: str):
+        self.space = space
+        self.files = httpx.Client(auth=(space, (RUN / space / 'files').read_text().strip()), timeout=30,
+                                  headers={'Host': f'files-{space}.{DOMAIN}'})
+        self.docs = httpx.Client(auth=('flyp-admin', (RUN / space / 'docs').read_text().strip()), timeout=30,
+                                 headers={'Host': f'docs-{space}.{DOMAIN}', 'Accept': 'application/json'})
+
+    def files_in(self, folder: str) -> list[str]:
+        r = self.files.request('PROPFIND', f'http://flyp-space-{self.space}-nextcloud/remote.php/dav/files/'
+                                           f'{self.space}/{quote(folder)}', headers={'Depth': '1'})
+        if r.status_code != 207:
+            return []
+        from urllib.parse import unquote
+        import re
+        return [unquote(h).rstrip('/').rsplit('/', 1)[-1] for h in re.findall(r'<d:href>([^<]+)</d:href>', r.text)][1:]
+
+    def documents_with(self, data: bytes) -> int:
+        r = self.docs.get(f'http://flyp-space-{self.space}-paperless:8000/api/documents/',
+                          params={'checksum__iexact': hashlib.md5(data).hexdigest()})
+        r.raise_for_status()
+        return r.json()['count']
+
+
+def db(statement_factory) -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from flyp_api.settings import from_environment
+
+    async def run():
+        engine = create_async_engine(from_environment().deployment.database_url)
+        async with engine.begin() as conn:
+            result = await conn.execute(statement_factory())
+            rows = result.all() if result.returns_rows else None
+        await engine.dispose()
+        return rows
+    return asyncio.run(run())
+
+
 def remove_api_user(name: str) -> None:
     from sqlalchemy import delete
     from sqlalchemy.ext.asyncio import create_async_engine
@@ -187,7 +279,8 @@ def main() -> None:
     step(f'test people ready (demo2 is {demo2.me})', demo2.me == f'@demo2:{CHAT_SERVER}')
 
     trip = f'Trip {TAG}'
-    step('mail family -> demo1 sent through the front', family.send(demo1.address, trip, 'Train tickets for Friday'))
+    step('mail family -> demo1 sent through the front', family.send(
+        demo1.address, trip, 'Train tickets for Friday. ' + 'More details follow below. ' * 12 + f'Seat code S{TAG}.'))
 
     stranger = f'stranger-{TAG}@outside.example'
     msg = EmailMessage()
@@ -341,12 +434,96 @@ def main() -> None:
              answer['encrypted'] and not answer['failed'] and answer['reply_to'] == said)
         wire = next((e for e in demo2.messages(eroom) if e.get('event_id') == answer['event_id']), {})
         step('the reply is encrypted on the wire', wire.get('type') == 'm.room.encrypted')
+        # --- search, within one space (third slice)
+        def search(q, space='demo1'):
+            return browser.c.get(f'/api/utc/{space}/search', params={'q': q})
+        found = search(f'S{TAG}').json()
+        step('search finds the family mail by a word deep in its text (beyond the preview)',
+             [i['title'] for i in found['items']] == [trip])
+        found = search(f'six {TAG}').json()
+        step("search finds demo2's chat message by two of its words",
+             any(i['preview'] == f'Pick-up at six {TAG}' for i in found['items']))
+        found = search(f'trip {TAG}').json()
+        step('search finds the subject by its name, with its items counted',
+             any(sj['name'] == f'Trip {TAG}' and sj['count'] >= 2 for sj in found['subjects']))
+        step('search finds demo2 among the people', any(p['id'] == invite['person']['id']
+                                                        for p in search('demo2').json()['people']))
+        r = search('a')
+        step('a one-letter search is refused (utc_search_invalid)', r.status_code == 400
+             and r.json()['error'] == 'utc_search_invalid')
+        r = search('anything', 'demo2')
+        step("a space that is not demo1's is refused (utc_unknown_space)", r.status_code == 404)
+
+        # --- attachments as links (third slice)
+        apps = SpaceApps('demo1')
+        photo, document = png(f'flyp-e2e-{TAG}'), pdf(f'Flyp test document {TAG}')
+        family.send(demo1.address, f'Photos {TAG}', 'The beach photo and the booking.',
+                    [(f'beach-{TAG}.png', 'image/png', photo), (f'booking-{TAG}.pdf', 'application/pdf', document)])
+        step('mail with a photo and a PDF sent family -> demo1', True)
+
+        def with_files():
+            for where in ('contacts', 'junk', 'requests'):
+                got = request_from(family.address, where=(where,))
+                if got and got['last']['title'] == f'Photos {TAG}':
+                    return got
+            return None
+        mail = wait_for('the mail with attachments is in the index', with_files)
+        if mail['last']['folder'] == 'junk':
+            browser.post(f"utc/demo1/items/{mail['last']['id']}/not-junk")
+        elif mail['last']['folder'] == 'requests':
+            browser.post(f"utc/demo1/people/{mail['person']['id']}/accept")
+        step(f"the mail with attachments is in family's thread (it came in as {mail['last']['folder']})", True)
+
+        def filed(item_title, count):
+            items = browser.get(f"utc/demo1/people/{mail['person']['id']}/items")['items']
+            it = next((i for i in items if i['title'] == item_title), None)
+            if it and len(it['attachments']) == count and all(a['state'] == 'filed' for a in it['attachments']):
+                return it
+            return None
+        it = wait_for('both attachments are filed', lambda: filed(f'Photos {TAG}', 2), 240)
+        kinds = {a['kind']: a for a in it['attachments']}
+        step('the photo is filed in Nextcloud and the PDF in Paperless, each item keeps a link', set(kinds) == {
+            'photo', 'document'} and kinds['photo']['target'] == 'nextcloud' and kinds['document']['target'] ==
+             'paperless' and kinds['photo']['link'].startswith(f'https://files-demo1.{DOMAIN}/f/') and
+             kinds['document']['link'].startswith(f'https://docs-demo1.{DOMAIN}/documents/'))
+        month = time.strftime('%Y/%m', time.gmtime())
+        in_photos = [n for n in apps.files_in(f'Photos/From messages/{month}') if n.startswith(f'beach-{TAG} (')]
+        step(f'the photo is in demo1\'s Nextcloud under Photos/From messages/{month}', len(in_photos) == 1)
+        step("the PDF is one document in demo1's Paperless", apps.documents_with(document) == 1)
+
+        from sqlalchemy import delete, func, select
+
+        from flyp_api.models import UtcAttachment, UtcCursor
+        db(lambda: delete(UtcCursor).where(UtcCursor.space == 'demo1', UtcCursor.source == 'jmap'))
+        time.sleep(75)  # two mail rounds and two filing rounds
+        rows = db(lambda: select(func.count()).select_from(UtcAttachment).where(UtcAttachment.space == 'demo1',
+                                                                                  UtcAttachment.name.contains(TAG)))
+        again = [n for n in apps.files_in(f'Photos/From messages/{month}') if n.startswith(f'beach-{TAG} (')]
+        step('mail taken in again from the start: no new attachment, file or document (idempotent)',
+             rows[0][0] == 2 and len(again) == 1 and apps.documents_with(document) == 1)
+
+        chat_photo = png(f'flyp-e2e-chat-{TAG}')
+        demo2.send_image(room, f'snap-{TAG}.png', chat_photo)
+
+        def chat_filed():
+            items = browser.get(f"utc/demo1/people/{invite['person']['id']}/items")['items']
+            it = next((i for i in items if i['attachments'] and i['attachments'][0]['name'] == f'snap-{TAG}.png'),
+                      None)
+            return it if it and it['attachments'][0]['state'] == 'filed' else None
+        it = wait_for("demo2's chat photo is filed", chat_filed)
+        step("demo2's chat photo is filed in demo1's Nextcloud, linked from the chat item",
+             it['attachments'][0]['target'] == 'nextcloud' and it['attachments'][0]['link'].startswith('https://'))
+
         step('mail demo1 -> family sent through the front', demo1.send(family.address, f'Groceries {TAG}', 'Milk'))
         wait_for('mail arrived in family', lambda: family.has(f'Groceries {TAG}', demo1.address))
         step('mail arrived in the family mailbox', True)
         family_side = wait_for('the family space indexed demo1 (as mail)', lambda: request_from(
             demo1.address, 'family', ('requests', 'contacts')))
         step('the family space indexed the mail from demo1', family_side['last']['channel'] == 'mail')
+        r = browser.c.get('/api/utc/family/search', params={'q': f'Groceries {TAG}'}).json()
+        mine = browser.c.get('/api/utc/demo1/search', params={'q': f'Groceries {TAG}'}).json()
+        step("search in family finds the family-only mail; the same search in demo1 does not (one space at a time)",
+             len(r['items']) == 1 and mine['items'] == [])
     finally:
         remove_api_user('demo1')
         print('cleanup: Flyp API user demo1 removed (its name is free again)')

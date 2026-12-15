@@ -28,7 +28,8 @@ const API: Record<string, string> = {
 	utc_reply_too_long: 'That reply is too long to send.',
 	utc_reply_not_possible: 'This item cannot be answered from here.',
 	utc_person_blocked: 'This person is blocked. Unblock them first.',
-	utc_source_unavailable: 'The reply could not be sent: the mail or chat server did not accept it. Try again later.'
+	utc_source_unavailable: 'The reply could not be sent: the mail or chat server did not accept it. Try again later.',
+	utc_search_invalid: 'Type at least two letters or digits to search (at most 200 characters).'
 };
 
 export function explain(error: unknown): string {

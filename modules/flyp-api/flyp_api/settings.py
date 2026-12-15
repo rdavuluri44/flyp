@@ -53,6 +53,14 @@ SETTINGS: dict[str, Setting] = {s.name: s for s in (
             'Junk items leave the index this long after they arrived (the mail itself stays in the mail server)'),
     Setting('utc_reply_max_chars', 10000, 500, 100000, 'characters',
             'Longest reply the reply box sends'),
+    Setting('utc_search_text_chars', 20000, 0, 100000, 'characters',
+            "Message text kept per item for search only (0: search covers subjects, people and the short preview)"),
+    Setting('utc_search_max_results', 50, 10, 200, 'results',
+            'Most messages one search returns (people and subjects are capped the same)'),
+    Setting('utc_attachment_max_mb', 25, 1, 200, 'MB',
+            "Largest attachment filed into the space's Nextcloud or Paperless; larger ones stay in their source"),
+    Setting('utc_attachment_poll_seconds', 30, 5, 600, 'seconds',
+            'How often waiting attachments are filed (and Paperless asked whether it took a document in)'),
 )}
 
 

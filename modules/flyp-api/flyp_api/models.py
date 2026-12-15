@@ -180,6 +180,10 @@ class UtcItem(Base):
     sender_name: Mapped[str] = mapped_column(String(200), default='')
     title: Mapped[str] = mapped_column(String(300), default='')       # mail subject line
     preview: Mapped[str] = mapped_column(Text, default='')
+    # The message text kept for search only (setting utc_search_text_chars; never shown). On PostgreSQL a generated
+    # column `search_vector` (tsvector over title, sender, preview and this text) with a GIN index serves the search;
+    # it is made by migration 0003 and is not mapped here.
+    body: Mapped[str] = mapped_column(Text, default='')
     spam: Mapped[bool] = mapped_column(Boolean, default=False)
     folder: Mapped[str] = mapped_column(String(16), default=FOLDER_REQUESTS)
     sent_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -206,3 +210,37 @@ class UtcCursor(Base):
     source: Mapped[str] = mapped_column(String(32), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default='')
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+ATTACHMENT_WAITING = 'waiting'        # taken in; filed once its sender is known
+ATTACHMENT_PROCESSING = 'processing'  # handed to Paperless; its task is still running
+ATTACHMENT_FILED = 'filed'            # stored in the space's Nextcloud or Paperless; `link` points to it
+ATTACHMENT_SKIPPED = 'skipped'        # not filed on purpose (`reason`: too_large, no_target)
+ATTACHMENT_FAILED = 'failed'          # gave up after repeated errors (`reason` holds the last error kind)
+
+
+class UtcAttachment(Base):
+    """An attachment of an item. The app keeps no file: once filed, the file lives in the space's own Nextcloud
+    (photos and other files) or Paperless-ngx (documents) and this row keeps only a link and basic metadata.
+    `source_ref` says how to fetch it once (a JMAP blob id, or a Matrix media address with its encryption keys);
+    it is cleared once the attachment is filed or given up."""
+    __tablename__ = 'utc_attachments'
+    __table_args__ = (UniqueConstraint('space', 'item_id', 'part', name='uq_utc_attachments_part'),
+                      Index('ix_utc_attachments_space_state', 'space', 'state'))
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    space: Mapped[str] = mapped_column(String(32))
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('utc_items.id', ondelete='CASCADE'), index=True)
+    part: Mapped[str] = mapped_column(String(255))            # JMAP part id, or the Matrix event id
+    name: Mapped[str] = mapped_column(String(255), default='')
+    media_type: Mapped[str] = mapped_column(String(128), default='')
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(16), default='file')     # photo, document or file
+    state: Mapped[str] = mapped_column(String(16), default=ATTACHMENT_WAITING)
+    target: Mapped[str] = mapped_column(String(16), default='')       # nextcloud or paperless
+    link: Mapped[str] = mapped_column(Text, default='')
+    reason: Mapped[str] = mapped_column(String(64), default='')
+    task: Mapped[str] = mapped_column(String(64), default='')         # Paperless's task id while it consumes
+    source_ref: Mapped[str] = mapped_column(Text, default='')
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    filed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

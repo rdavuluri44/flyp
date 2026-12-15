@@ -4,19 +4,23 @@
 
 Every form of a person's communication in one place, threaded **by contact and by subject**, done on the server
 (design guide, "Unified Threaded Communication"). This guide covers P9: mail and Matrix chat (including chats bridged
-from WhatsApp and Telegram), the screener, subjects and tags, replies, the web screens, and (second slice) reading
-and answering **end-to-end encrypted** Matrix rooms through the space's own encrypting Matrix device.
+from WhatsApp and Telegram), the screener, subjects and tags, replies, the web screens, (second slice) reading
+and answering **end-to-end encrypted** Matrix rooms through the space's own encrypting Matrix device, and (third
+slice) **search** across a space's threads and **attachments as links**, filed into the space's own Nextcloud and
+Paperless-ngx.
 
 - **A person using Flyp** reads their threads, accepts or blocks new senders, ties a contact's addresses and chat
   accounts together, files messages into subjects and replies, in the web client.
-- **The server's administrator** gives the UTC service its access to each space's mail and chat when a space is made
-  (one script), and watches the three containers (`flyp-api`, `flyp-utc`, `flyp-utc-crypto`). They never see message
+- **The server's administrator** gives the UTC service its access to each space's mail, chat, Nextcloud and
+  Paperless when a space is made (one script), and watches the three containers (`flyp-api`, `flyp-utc`, `flyp-utc-crypto`). They never see message
   content: the index lives in the space's data, and logs carry counts only.
 - **A space's owner** may verify the space's Matrix device ("Flyp UTC", device `FLYPUTC<SPACE>`) from their own
   Matrix app; only then do their other devices pass it the keys of messages sent before it existed.
 
 Each message stays in its own tool (mail in the space's Stalwart, chat in Matrix). The UTC index holds people,
-their identities, subjects, tags and a link to every item with its sender, channel, time and a short preview.
+their identities, subjects, tags and a link to every item with its sender, channel, time and a short preview, the
+item's text for search only (never shown), and for each attachment its name, type, size and a link to where it was
+filed. Files themselves are never kept by the UTC, the app or the phone.
 
 ## Setting it up from scratch
 
@@ -31,12 +35,19 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
    - for a family space, registers the space's own Matrix account `@<space>:<server>` (no sign-in link, no password;
      refused if an authentik person has that name) and issues its device token the same way;
    - makes each space's crypto store key once (`crypto-key`, 32 random bytes, never replaced);
+   - for attachments, in the space's Nextcloud: the account files are filed into (the owner's own account in a
+     person's space; the space's own account, named after the space, in a family space, plus an account for each
+     owner, since its folders are shared with them). An account not there yet is made with a random password nobody
+     keeps; at the person's first sign-in through authentik, Nextcloud's sign-in app adopts the account of the same
+     name. It issues an app password "Flyp UTC" once (`files-token`, replaced only when Nextcloud refuses it);
+   - for documents, copies the space's Paperless administrator secret (made by the apps part) for the API's
+     container user;
    - writes `spaces.json` (names, addresses, paths, the encryption worker's address; no secrets).
-   It prints one line per space: `mail ready; chat …`. `deploy.sh` also makes the internal secret (`utc-internal`)
+   It prints one line per space: `mail ready; chat …; files …; documents …`. `deploy.sh` also makes the internal secret (`utc-internal`)
    shared by the API and the encryption worker, and the crypto store folder (`utc-crypto`, mode 700).
 2. Check that `flyp-utc` runs and its log shows `utc_worker_started` and `utc_taken_in` lines, and that
    `flyp-utc-crypto` is healthy and logs `utc_crypto_syncing` for each space (`store: new` the first time, `restored`
-   after).
+   after). Once a known person sends an attachment, `flyp-utc` logs `utc_attachments_filed`.
 3. For the end-to-end check: deploy with `FLYP_UTC_TEST_PEOPLE=demo2` (a chat token for the test person) and run
    `sudo deployment/web/e2e-utc.sh`.
 4. A new space later: run `deploy.sh` again (or `utc_access.py` and restart `flyp-api` and `flyp-utc`).
@@ -100,6 +111,49 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
    items into a subject. Items can also carry free tags.
 4. **Requests:** Accept, File (into a subject), Block. **Junk:** Not junk.
 
+### Search (third slice)
+
+1. The search box above the lists searches the space chosen in the space list, and only that space: subject lines,
+   senders, the text of messages (mail and chat, encrypted rooms included, since the space's device reads them),
+   the names of attachments, people (card names, addresses, numbers, chat accounts) and subjects.
+2. Every word typed must match, as the start of a word, in any case: "tick fri" finds "Train tickets for Friday".
+   Words are matched as written (no stemming), so names, addresses and mixed languages behave the same.
+3. Results come in three groups: people, subjects (with how many items each holds) and messages (best match first,
+   at most `utc_search_max_results`). Opening a person or a subject opens its thread. Messages waiting in Requests are
+   found and marked so; Junk and blocked people's messages are not searched.
+4. The text kept for search is at most `utc_search_text_chars` characters per item, kept in the index next to the
+   item and never shown; set to 0, the index keeps no message text beyond the short preview (search then covers
+   subject lines, senders, previews, people and subjects).
+
+### Attachments as links (third slice)
+
+1. A mail's attachments (not the inline pictures of its layout, which have a Content-ID) and a chat's photos, videos,
+   voice messages and files (in encrypted rooms too: the device passes on the file's key) are noted on their item as
+   **waiting**.
+2. Every `utc_attachment_poll_seconds` the worker (`flyp-utc`) files the waiting attachments of items in threads, that
+   is from known people and the space's own messages. An unknown sender's attachments wait until the person is
+   accepted; Junk and blocked people's are never fetched (design: "attachments from unknown senders are not
+   processed until the sender is accepted").
+3. Where each goes, by its type:
+   - photos and videos: the space's Nextcloud, `Photos/From messages/<year>/<month>/` (Memories shows them with the
+     other photos; Recognize looks at them in its night window);
+   - PDF and plain-text documents: the space's Paperless-ngx, which reads and indexes them; the document belongs to
+     the space (no owner), not to the administrator account that hands it over;
+   - anything else (office files, archives, audio): Nextcloud, `Documents/From messages/<year>/<month>/`.
+   In a family space the files go into the space's own Nextcloud account, whose two "From messages" folders are
+   shared with each owner.
+4. The file's name in Nextcloud is its own name with a short fingerprint of the message and part, `beach (1a2b3c4d).png`,
+   so filing the same attachment again writes nothing new; Paperless is first asked for a document with the same
+   checksum, and an existing one is linked instead of uploaded. An item taken in again (a restart, a lost cursor,
+   an encrypted message handed on again) adds no attachment twice.
+5. The item then shows each attachment's name and size with a link to it: "in Photos", "in Files" or "in
+   Documents". A document Paperless is still reading shows as "being filed in Documents".
+6. Larger than `utc_attachment_max_mb`: not filed ("too large to file"); it stays in its mail or chat. A failure
+   (the source or the app not answering) is tried again at the next round, and given up after five tries ("could not
+   be filed"); either way the original stays where it came from.
+7. Once filed, the UTC keeps no way back to the original (the JMAP blob id or the chat file's address and key are
+   cleared). Removing the message later does not remove the filed copy: it belongs to the space's files now.
+
 ### Replies go back the way the item came
 
 1. **Reply** on an item opens the reply box, which says how it will travel ("by mail to …", "in the same WhatsApp
@@ -150,6 +204,14 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | The UTC reaches a space's mailbox as the mail server's administrator acting as the mailbox | UTC helper, 14 December 2026 (P9): with sign-in through authentik, Stalwart refuses passwords and app passwords for the mailbox; see "Known limits" |
 | A Flyp user's spaces are those whose owners list their Flyp name | UTC helper, 14 December 2026 (P9): until the Flyp name is tied to the authentik account |
 | One UTC index per space, stored in the Flyp API's database with the space's name on every row | UTC helper, 14 December 2026 (P9): sharing between spaces comes later; per-space encryption of the index comes with the locked spaces |
+| Search uses PostgreSQL's own full-text search (a generated `tsvector`, `simple` configuration, GIN index) in the database the index already uses; every word must match as a prefix; one space per search | UTC helper, 15 December 2026 (P9 third slice brief: "use the database the UTC index already uses"): no new service to run, back up or keep in step; see the decision log for the alternatives |
+| The index keeps up to `utc_search_text_chars` of each message's text for search only, never shown | UTC helper, 15 December 2026 (P9): encrypted chats cannot be searched at their source, and one search across mail and chat needs the text in one place; 0 switches it off |
+| Junk and blocked people's messages are not searched; Requests are | UTC helper, 15 December 2026 (P9): spam should not crowd results; a waiting sender should still be findable |
+| Attachments are filed into the space's own apps: photos and videos to Nextcloud (Photos), PDF and plain text to Paperless, the rest to Nextcloud (Documents); the index keeps a link and basic metadata | P9 third slice brief, 15 December 2026 (the phone and the app keep no files); design ("attachments, documents and photos are filed into the user's documents and photos") |
+| Only known senders' attachments are fetched and filed; Junk and blocked never | design, 14 December 2026 ("attachments from unknown senders are not processed until the sender is accepted") |
+| Inline layout images (with a Content-ID) are not attachments | UTC helper, 15 December 2026 (P9): logos and signatures would fill the photos |
+| A person's space files into the owner's own Nextcloud account (made ahead of the first sign-in if needed); a family space into its own account, shared with its owners | UTC helper, 15 December 2026 (P9): photos belong in the person's own timeline; the family's in the family's, seen by both |
+| Paperless documents filed by the UTC have no owner (they belong to the space) | UTC helper, 15 December 2026 (P9): only the space's owners can sign in to its Paperless; the administrator account is only the hand that uploads |
 
 ## In the code
 
@@ -162,8 +224,10 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | JMAP and Matrix clients | `flyp_api/utc/jmap.py`, `flyp_api/utc/matrix.py` (httpx) |
 | Spaces and their sources | `flyp_api/utc/spaces.py` (`spaces.json`), written by `deployment/web/utc_access.py` |
 | Calls and refusals | `flyp_api/utc/routes.py` |
-| Web screens | `modules/web/src/lib/Utc.svelte`, `modules/web/src/lib/utc.ts` |
-| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
+| Search | `flyp_api/utc/search.py` (`words`, `ts_query`, `items`, `people`, `subjects`); the column `body` and, on PostgreSQL, `search_vector` with its GIN index (migration `0003_utc_search_attachments.py`) |
+| Attachments | `flyp_api/utc/attachments.py` (`mail_attachments`, `chat_attachment`, `classify`, `decrypt_media`, `Nextcloud`, `Paperless`, `Filer`, `file_once`), table `UtcAttachment`; the loop `attachments_loop` in `worker.py`; access made by `deployment/web/utc_access.py` |
+| Web screens | `modules/web/src/lib/Utc.svelte` (search box and results, attachment links), `modules/web/src/lib/utc.ts` (`search`, `searchable`, `attachmentStatus`) |
+| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
 
 **Calls** (all under `/api/utc`, signed in; `<space>` is one of the user's spaces): `GET spaces`;
 `GET <space>/threads/contacts`, `/threads/subjects`, `/requests`, `/junk`, `/subjects`, `/counts`;
@@ -171,7 +235,10 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 `/unblock`, `/file` (`{name}`), `/link` (`{person_id}` or `{identity_id}`), `/identities` (`{kind, value}`);
 `PUT <space>/people/<id>` (`{name}`); `POST <space>/identities/<id>/unlink`; `POST <space>/subjects` (`{name}`);
 `POST <space>/items/<id>/subjects` (`{name}`), `DELETE …/subjects/<subject id>`; `POST <space>/items/<id>/tags`
-(`{tag}`), `DELETE …/tags/<tag>`; `POST <space>/items/<id>/not-junk`; `POST <space>/items/<id>/reply` (`{text}`).
+(`{tag}`), `DELETE …/tags/<tag>`; `POST <space>/items/<id>/not-junk`; `POST <space>/items/<id>/reply` (`{text}`);
+`GET <space>/search?q=<words>` (answer `{query, items, people, subjects}`; items carry their `attachments`). Every
+item in every answer carries `attachments`: `{id, name, media_type, size, kind (photo, document, file), state
+(waiting, processing, filed, skipped, failed), target (nextcloud, paperless), link, reason}`.
 
 **Internal calls** (internal network only; the proxy does not route `/internal`, a request carrying
 `X-Forwarded-For` is refused, and both sides check the internal secret `utc-internal` in constant time):
@@ -192,6 +259,7 @@ space's state).
 | `utc_reply_empty` | 400 | A reply with no text |
 | `utc_reply_too_long` | 400 | A reply longer than `utc_reply_max_chars` |
 | `utc_reply_not_possible` | 409 | The item cannot be answered (an invitation, an encrypted message, a source the space does not have) |
+| `utc_search_invalid` | 400 | A search of fewer than 2 or more than 200 characters, or with no letter or digit |
 | `utc_source_unavailable` | 502 | The mail server, Matrix or the encryption worker refused or did not answer; nothing was sent |
 | `utc_intake_refused` | 401 | Intake: no or wrong internal secret, or the request came through the proxy |
 | `utc_intake_invalid` | 400 | Intake: the body is not JSON of the right shape, or larger than 8 MB |
@@ -218,16 +286,22 @@ screen exists; a value out of range stops the service at start):
 | `utc_crypto_initial_sync_limit` | 20 | 1 to 100 events per room | the server's admin |
 | `utc_crypto_decrypt_wait_seconds` | 10 | 1 to 60 seconds | the server's admin |
 | `utc_crypto_store_write_ms` | 500 | 100 to 5000 milliseconds | the server's admin |
+| `utc_search_text_chars` | 20000 | 0 to 100000 characters (0: no message text kept for search) | the server's admin |
+| `utc_search_max_results` | 50 | 10 to 200 results | the server's admin |
+| `utc_attachment_max_mb` | 25 | 1 to 200 MB | the server's admin |
+| `utc_attachment_poll_seconds` | 30 | 5 to 600 seconds | the server's admin |
 
 The last three belong to the encryption worker (`modules/utc-matrix-crypto/src/settings.mjs`, same rules: a value out
 of range stops it at start); it also reads `utc_chat_wait_seconds`.
 
 **Logs** (`flyp-utc` and `flyp-api`): `utc_worker_started`, `utc_taken_in` (space, source, count),
 `utc_source_failed` (space, source, error kind), `utc_join_failed`, `utc_person_accepted`, `utc_person_blocked`,
-`utc_identity_linked`, `utc_reply_sent`, `utc_reply_failed`; `flyp-utc-crypto`: `utc_crypto_started`,
+`utc_identity_linked`, `utc_reply_sent`, `utc_reply_failed`, `utc_attachments_filed` (space, count),
+`utc_attachment_failed` (space, kind, code, count of tries), `utc_share_failed` (code); `flyp-utc-crypto`: `utc_crypto_started`,
 `utc_crypto_syncing` (space, store new or restored), `utc_handed_on` (space, count), `utc_intake_failed` (code),
 `utc_crypto_sent`, `utc_join_failed`, `utc_source_failed`, `utc_crypto_store_failed`. Never a sender, subject or text;
-matrix-js-sdk's own debug and info lines (which name rooms and events) are switched off.
+matrix-js-sdk's own debug and info lines (which name rooms and events) are switched off. File names are never
+logged either.
 
 ## Known limits of this slice
 
@@ -251,8 +325,20 @@ matrix-js-sdk's own debug and info lines (which name rooms and events) are switc
   secret. A narrower access (a service account with only the right to act as the mailbox) needs a Stalwart change
   or an OAuth client for services; to be revisited.
 - **No push yet:** mail is polled (`utc_mail_poll_seconds`); JMAP push (EventSource) and the browser refreshing by
-  itself come later. Search across sources, attachments, tasks and payments from messages, SMS, scanned mail and
-  sharing between spaces are later slices.
+  itself come later. Tasks and payments from messages, SMS, scanned mail and sharing between spaces are later
+  slices.
+- **Search and attachments cover what is taken in from this slice on.** Items indexed earlier keep their preview
+  only for search, and their attachments are not noted (mail taken in again from the start, for example after a lost
+  cursor, fills both in).
+- **The text kept for search is in the API's database, not yet inside the locked space** (like the rest of the
+  index; it moves with the locked spaces). `utc_search_text_chars` set to 0 keeps none.
+- **Nextcloud accounts made ahead of the first sign-in** rely on Nextcloud's sign-in app adopting an account of the
+  same name (its default, `soft_auto_provision`); a real first sign-in through authentik after the account was made
+  has not been tried yet. Paperless documents have no owner; whether a person signed in through authentik sees them
+  depends on the permissions the apps part gives such people in Paperless (not set by this slice).
+- **Memories** indexes new photos on its own schedule; the check only confirms the file is in `Photos/From messages`.
+- **Encrypted chat files** are decrypted and filed (unit tests with real AES-CTR); the end-to-end check sends a photo
+  in an unencrypted room only, since demo2's encrypting test client does not send files yet.
 
 ## SOPs and related guides
 

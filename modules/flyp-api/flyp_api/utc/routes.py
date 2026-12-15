@@ -8,17 +8,17 @@ import uuid
 from typing import Any, Callable
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import logs
 from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS, UtcIdentity,
-                      UtcItem, UtcItemSubject, UtcItemTag, UtcPerson, UtcRoom, UtcSubject, User)
+                      UtcAttachment, UtcItem, UtcItemSubject, UtcItemTag, UtcPerson, UtcRoom, UtcSubject, User)
 from ..security import Refusal
 from ..settings import Config
-from . import index
+from . import index, search
 from .jmap import Jmap, JmapError
 from .matrix import Matrix, MatrixError, WorkerMatrix
 from .spaces import Space, spaces_of
@@ -115,7 +115,14 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
             UtcPerson.id.in_({i.person_id for i in ident_rows.values()})))).scalars()} if ident_rows else {}
         subjects: dict[uuid.UUID, list[dict]] = {}
         tags: dict[uuid.UUID, list[str]] = {}
+        files: dict[uuid.UUID, list[dict]] = {}
         if ids:
+            for att in (await s.execute(select(UtcAttachment).where(UtcAttachment.item_id.in_(ids))
+                                        .order_by(UtcAttachment.name))).scalars():
+                files.setdefault(att.item_id, []).append({
+                    'id': str(att.id), 'name': att.name, 'media_type': att.media_type, 'size': att.size,
+                    'kind': att.kind, 'state': att.state, 'target': att.target, 'link': att.link,
+                    'reason': att.reason})
             for link, subj in (await s.execute(select(UtcItemSubject, UtcSubject).join(
                     UtcSubject, UtcSubject.id == UtcItemSubject.subject_id).where(UtcItemSubject.item_id.in_(ids)))):
                 subjects.setdefault(link.item_id, []).append({'id': str(subj.id), 'name': subj.name})
@@ -133,6 +140,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
                 'person': {'id': str(who.id), 'name': who.name, 'state': who.state} if who else None,
                 'subjects': sorted(subjects.get(r.id, []), key=lambda x: x['name']),
                 'tags': sorted(tags.get(r.id, [])),
+                'attachments': files.get(r.id, []),
                 'can_reply': r.kind == 'message' and (who is None or who.state != PERSON_BLOCKED)})
         return out
 
@@ -500,6 +508,24 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         await s.commit()
         logs.event('utc_reply_sent', user=who[1].id, space=space.name, source=row.source)
         return (await items_out(s, [out]))[0]
+
+    # --- search, within one space
+    @router.get('/{space_name}/search')
+    async def search_space(space_name: str, q: str = Query('', max_length=1000), who=Depends(current),
+                           s: AsyncSession = Depends(db)) -> dict:
+        space = space_of(who[1], space_name)
+        found = search.words(q)
+        if found is None:
+            raise Refusal('utc_search_invalid')
+        limit = config.utc_search_max_results
+        people_rows = await search.people(s, space.name, found, limit)
+        return {
+            'query': q.strip(),
+            'items': await items_out(s, await search.items(s, space.name, found, limit)),
+            'people': [{'id': str(p.id), 'name': p.name, 'state': p.state} for p in people_rows],
+            'subjects': [{'id': str(subj.id), 'name': subj.name, 'count': n}
+                         for subj, n in await search.subjects(s, space.name, found, limit)],
+        }
 
     @router.get('/{space_name}/counts')
     async def counts(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:

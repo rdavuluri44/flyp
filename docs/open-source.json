@@ -171,7 +171,7 @@
       ],
       "status": "adopted",
       "not_watched": "Comes with py_webauthn and is pinned with it; py_webauthn is watched",
-      "note": "51.0.1. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
+      "note": "19.2.0 (7 December 2026; 5 active authors). The Rust crypto (Olm, Megolm) for matrix-js-sdk; raised from the 18.9.2 matrix-js-sdk 45.2.0 asks for with an npm override (19.x breaks only QR-login and room-key-bundle APIs we do not use; tests and the end-to-end check pass). No advisories (GitHub, OSV, 14 December 2026); vodozemac 0.12.0 inside, past the vodozemac advisories of November 2026. 19.3.0 came out 14 December 2026 (dehydration-key changes only): not taken up yet"
     },
     {
       "name": "cbor2",

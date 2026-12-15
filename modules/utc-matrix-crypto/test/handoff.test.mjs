@@ -46,3 +46,15 @@ test('a batch is shaped like a sync response: joined rooms with state, invitatio
   assert.equal(isEmpty(body), false);
   assert.equal(isEmpty(batch({})), true);
 });
+
+test('a photo or file is handed on with its media address, type, size and (encrypted) key, nothing else', () => {
+  const file = { url: 'mxc://chat.test/abc', key: { k: 'KEY', alg: 'A256CTR', kty: 'oct', ext: true, key_ops: ['decrypt'] },
+    iv: 'IV', hashes: { sha256: 'HASH' }, v: 'v2' };
+  const out = eventJson(ev({ content: { msgtype: 'm.image', body: 'photo.jpg', file,
+    info: { mimetype: 'image/jpeg', size: 1234, w: 10, thumbnail_file: { url: 'mxc://chat.test/t' } } }, encrypted: true }));
+  assert.deepEqual(out.content, { msgtype: 'm.image', body: 'photo.jpg', info: { mimetype: 'image/jpeg', size: 1234 },
+    file: { url: 'mxc://chat.test/abc', key: { k: 'KEY' }, iv: 'IV', hashes: { sha256: 'HASH' } } });
+  const plain = eventJson(ev({ content: { msgtype: 'm.file', body: 'a.pdf', filename: 'a.pdf', url: 'mxc://chat.test/p' } }));
+  assert.deepEqual(plain.content, { msgtype: 'm.file', body: 'a.pdf', url: 'mxc://chat.test/p', filename: 'a.pdf' });
+  assert.equal(eventJson(ev({ content: { msgtype: 'm.text', body: 'hi', url: 'mxc://x/y' } })).content.url, undefined);
+});

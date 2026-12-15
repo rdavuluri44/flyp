@@ -2,8 +2,11 @@
 UTC tests run the real clients against predictable answers."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import uuid
+from urllib.parse import unquote
 
 import httpx
 
@@ -20,16 +23,32 @@ class FakeMailServer:
         self.contacts: list[str] = []
         self.sent: list[dict] = []
         self.logins: list[str] = []
+        self.blobs: dict[str, bytes] = {}
+        self.downloads: list[str] = []
 
     # --- building the mailbox
     def deliver(self, sender: str, name: str, subject: str, text: str, box: str = 'mb-in', to: str = ME,
-                when: str = '2026-12-14T09:00:00Z', keywords: dict | None = None) -> str:
+                when: str = '2026-12-14T09:00:00Z', keywords: dict | None = None, body: str | None = None,
+                files: list[tuple[str, str, bytes]] | None = None, inline: list[tuple[str, str, bytes]] | None = None
+                ) -> str:
+        """`files`: (name, type, content) attached; `inline`: the same, shown inside the text (with a Content-ID)."""
         email_id = 'e' + uuid.uuid4().hex[:8]
+        attachments = []
+        for n, (fname, ftype, content) in enumerate((files or []) + (inline or [])):
+            blob = 'b' + hashlib.sha256(content).hexdigest()[:12]
+            self.blobs[blob] = content
+            part = {'partId': str(n + 2), 'blobId': blob, 'size': len(content), 'name': fname, 'type': ftype,
+                    'disposition': 'attachment', 'cid': None}
+            if n >= len(files or []):
+                part.update(disposition='inline', cid=f'img{n}@example.test')
+            attachments.append(part)
         self.emails[email_id] = {
             'id': email_id, 'threadId': 't-' + subject.lower().removeprefix('re: '), 'mailboxIds': {box: True},
             'keywords': keywords or {}, 'from': [{'email': sender, 'name': name}], 'to': [{'email': to}], 'cc': [],
             'subject': subject, 'receivedAt': when, 'sentAt': when, 'preview': text,
-            'messageId': [f'<{email_id}@example.test>'], 'inReplyTo': None, 'references': None}
+            'messageId': [f'<{email_id}@example.test>'], 'inReplyTo': None, 'references': None,
+            'textBody': [{'partId': '1', 'type': 'text/plain'}], 'bodyValues': {'1': {'value': body or text}},
+            'attachments': attachments}
         self._changed([email_id], [])
         return email_id
 
@@ -50,7 +69,15 @@ class FakeMailServer:
         self.logins.append(request.headers.get('authorization', ''))
         if request.url.path == '/.well-known/jmap':
             return httpx.Response(200, json={'primaryAccounts': {'urn:ietf:params:jmap:mail': 'acc'},
-                                             'apiUrl': 'https://public.example.test/jmap'})
+                                             'apiUrl': 'https://public.example.test/jmap',
+                                             'downloadUrl': 'https://public.example.test/jmap/download/{accountId}/'
+                                                            '{blobId}/{name}?accept={type}'})
+        m = re.match(r'^/jmap/download/acc/([^/]+)/', request.url.path)
+        if m:
+            self.downloads.append(m[1])
+            if m[1] not in self.blobs:
+                return httpx.Response(404)
+            return httpx.Response(200, content=self.blobs[m[1]])
         body = json.loads(request.content)
         out = []
         results: dict[str, dict] = {}
@@ -73,8 +100,11 @@ class FakeMailServer:
                          key=lambda e: e['receivedAt'], reverse=True)
             return method, {'ids': [e['id'] for e in ids][:args.get('limit', 500)]}
         if method == 'Email/get':
-            return method, {'list': [self.emails[i] for i in args['ids'] if i in self.emails],
-                            'state': str(self.state)}
+            listed = [dict(self.emails[i]) for i in args['ids'] if i in self.emails]
+            if not args.get('fetchTextBodyValues'):
+                for e in listed:
+                    e['bodyValues'] = {}
+            return method, {'list': listed, 'state': str(self.state)}
         if method == 'Email/changes':
             since = int(args['sinceState'])
             changed, destroyed = [], []
@@ -108,9 +138,19 @@ class FakeMatrix:
         self.syncs: list[dict] = []
         self.sent: list[tuple[str, dict]] = []
         self.joined: list[str] = []
+        self.media: dict[str, bytes] = {}
+        self.media_gets = 0
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path.startswith('/_matrix/client/v1/media/download/'):
+            self.media_gets += 1
+            if request.headers.get('authorization') != 'Bearer not-a-real-token':
+                return httpx.Response(401, json={'errcode': 'M_MISSING_TOKEN'})
+            media_id = path.rsplit('/', 1)[1]
+            if media_id not in self.media:
+                return httpx.Response(404, json={'errcode': 'M_NOT_FOUND'})
+            return httpx.Response(200, content=self.media[media_id])
         if path.endswith('/account/whoami'):
             return httpx.Response(200, json={'user_id': self.me})
         if path.endswith('/sync'):
@@ -141,3 +181,96 @@ def message(event_id: str, sender: str, text: str, ts: int = 1_765_700_000_000) 
 
 def joined_room(state: list[dict], timeline: list[dict]) -> dict:
     return {'state': {'events': state}, 'timeline': {'events': timeline}}
+
+
+class FakeNextcloud:
+    """WebDAV and the sharing API of one Nextcloud account, in memory."""
+
+    def __init__(self, user: str):
+        self.user = user
+        self.folders: set[str] = set()
+        self.files: dict[str, tuple[int, bytes]] = {}
+        self.puts = 0
+        self.shares: list[tuple[str, str]] = []
+        self.next_id = 100
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = unquote(request.url.path)
+        if '/ocs/v2.php/apps/files_sharing/api/v1/shares' in path:
+            if request.method == 'GET':
+                folder = request.url.params['path']
+                return httpx.Response(200, json={'ocs': {'data': [{'share_with': who} for f, who in self.shares
+                                                                  if f == folder]}})
+            form = dict(x.split('=', 1) for x in request.content.decode().split('&'))
+            self.shares.append((unquote(form['path']).replace('+', ' '), form['shareWith']))
+            return httpx.Response(200, json={'ocs': {'data': {}}})
+        prefix = f'/remote.php/dav/files/{self.user}/'
+        assert path.startswith(prefix), path
+        rel = path[len(prefix):].strip('/')
+        if request.method == 'MKCOL':
+            if rel in self.folders:
+                return httpx.Response(405)
+            parent = rel.rsplit('/', 1)[0] if '/' in rel else ''
+            if parent and parent not in self.folders:
+                return httpx.Response(409)
+            self.folders.add(rel)
+            return httpx.Response(201)
+        if request.method == 'PUT':
+            parent = rel.rsplit('/', 1)[0]
+            if parent not in self.folders:
+                return httpx.Response(409)
+            self.puts += 1
+            self.next_id += 1
+            self.files[rel] = (self.next_id, request.content)
+            return httpx.Response(201)
+        if request.method == 'PROPFIND':
+            if rel not in self.files:
+                return httpx.Response(404)
+            return httpx.Response(207, text=f'<d:multistatus><oc:fileid>{self.files[rel][0]}</oc:fileid>'
+                                            '</d:multistatus>')
+        return httpx.Response(405)
+
+
+class FakePaperless:
+    """Paperless-ngx's document API, in memory: uploads become documents when `consume()` runs."""
+
+    def __init__(self):
+        self.documents: dict[int, dict] = {}
+        self.tasks: dict[str, dict] = {}
+        self.uploads = 0
+        self.pending: list[tuple[str, bytes, str]] = []
+
+    def consume(self) -> None:
+        for task_id, data, title in self.pending:
+            md5 = hashlib.md5(data).hexdigest()
+            if any(d['checksum'] == md5 for d in self.documents.values()):
+                self.tasks[task_id] = {'status': 'FAILURE', 'related_document': None, 'result': 'It is a duplicate'}
+                continue
+            doc_id = len(self.documents) + 1
+            self.documents[doc_id] = {'id': doc_id, 'checksum': md5, 'title': title, 'owner': 1}
+            self.tasks[task_id] = {'status': 'SUCCESS', 'related_document': str(doc_id), 'result': 'ok'}
+        self.pending = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == '/api/documents/' and request.method == 'GET':
+            md5 = request.url.params['checksum__iexact']
+            found = [{'id': d['id']} for d in self.documents.values() if d['checksum'] == md5]
+            return httpx.Response(200, json={'count': len(found), 'results': found})
+        if path == '/api/documents/post_document/':
+            self.uploads += 1
+            task_id = uuid.uuid4().hex
+            body = request.content
+            m = re.search(rb'name="document"[^\r]*\r\n(?:[^\r]+\r\n)*\r\n(.*?)\r\n--', body, re.S)
+            data = m[1] if m else b''
+            self.pending.append((task_id, data, 'upload'))
+            self.tasks[task_id] = {'status': 'PENDING', 'related_document': None, 'result': ''}
+            return httpx.Response(200, json=task_id)
+        if path == '/api/tasks/':
+            task = self.tasks.get(request.url.params['task_id'])
+            return httpx.Response(200, json=[task] if task else [])
+        m = re.match(r'^/api/documents/(\d+)/$', path)
+        if m and request.method == 'PATCH':
+            self.documents[int(m[1])].update(json.loads(request.content))
+            return httpx.Response(200, json=self.documents[int(m[1])])
+        return httpx.Response(404)

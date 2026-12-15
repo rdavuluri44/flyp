@@ -6,6 +6,19 @@ export type Channel = 'mail' | 'matrix' | 'whatsapp' | 'telegram';
 
 export type PersonRef = { id: string; name: string; state: 'known' | 'request' | 'blocked' };
 
+/** An attachment, kept as a link: the file itself lives in the space's Nextcloud or Paperless. */
+export type Attachment = {
+	id: string;
+	name: string;
+	media_type: string;
+	size: number;
+	kind: 'photo' | 'document' | 'file';
+	state: 'waiting' | 'processing' | 'filed' | 'skipped' | 'failed';
+	target: '' | 'nextcloud' | 'paperless';
+	link: string;
+	reason: string;
+};
+
 export type Item = {
 	id: string;
 	channel: Channel;
@@ -21,7 +34,15 @@ export type Item = {
 	person: PersonRef | null;
 	subjects: { id: string; name: string }[];
 	tags: string[];
+	attachments: Attachment[];
 	can_reply: boolean;
+};
+
+export type SearchResult = {
+	query: string;
+	items: Item[];
+	people: PersonRef[];
+	subjects: { id: string; name: string; count: number }[];
 };
 
 export type Card = PersonRef & {
@@ -84,6 +105,29 @@ export function when(iso: string, now: Date = new Date()): string {
 		: d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 
+/** A size in words: "820 bytes", "14 KB", "3.2 MB". */
+export function size(bytes: number): string {
+	if (bytes < 1024) return `${bytes} bytes`;
+	if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Where an attachment is, or why it is not filed, in words for the thread. */
+export function attachmentStatus(a: Attachment, folder = 'inbox'): string {
+	if (a.state === 'filed') return a.target === 'paperless' ? 'in Documents' : a.kind === 'photo' ? 'in Photos' : 'in Files';
+	if (a.state === 'processing') return 'being filed in Documents';
+	if (a.state === 'waiting') return folder === 'inbox' ? 'being filed' : 'filed once you accept the sender';
+	if (a.reason === 'too_large') return 'too large to file: open it in the original message';
+	if (a.state === 'skipped') return 'not filed: this space has no place for it';
+	return 'could not be filed: open it in the original message';
+}
+
+/** A search query the server accepts: 2 to 200 characters with at least one letter or digit. */
+export function searchable(query: string): boolean {
+	const q = query.trim();
+	return q.length >= 2 && q.length <= 200 && /[\p{L}\p{N}]/u.test(q);
+}
+
 /** Which identity kind a typed value most likely is, for the "add an address or number" field. */
 export function guessKind(value: string): string {
 	const v = value.trim();
@@ -119,7 +163,8 @@ export function utc(api: Api) {
 		removeSubject: (s: string, item: string, subject: string) =>
 			api.del<Item>(`${base(s)}/items/${item}/subjects/${subject}`),
 		addTag: (s: string, item: string, tag: string) => api.post<Item>(`${base(s)}/items/${item}/tags`, { tag }),
-		reply: (s: string, item: string, text: string) => api.post<Item>(`${base(s)}/items/${item}/reply`, { text })
+		reply: (s: string, item: string, text: string) => api.post<Item>(`${base(s)}/items/${item}/reply`, { text }),
+		search: (s: string, q: string) => api.get<SearchResult>(`${base(s)}/search?q=${encodeURIComponent(q.trim())}`)
 	};
 }
 

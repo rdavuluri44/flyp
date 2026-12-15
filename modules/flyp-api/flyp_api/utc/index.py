@@ -15,13 +15,14 @@ from __future__ import annotations
 import datetime as dt
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (FOLDER_BLOCKED, FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, PERSON_KNOWN,
-                      PERSON_REQUEST, UtcIdentity, UtcItem, UtcPerson, UtcRoom, aware, now)
+                      PERSON_REQUEST, UtcAttachment, UtcIdentity, UtcItem, UtcPerson, UtcRoom, aware, now)
+from .attachments import NewAttachment, chat_attachment, classify, mail_attachments, mail_text
 
 IDENTITY_KINDS = ('email', 'phone', 'matrix', 'whatsapp', 'telegram')
 CHANNELS = ('mail', 'matrix', 'whatsapp', 'telegram')
@@ -129,6 +130,36 @@ class NewItem:
     title: str = ''
     sender_name: str = ''
     spam: bool = False
+    body: str = ''                       # text kept for search only (already cut to utc_search_text_chars)
+    attachments: list[NewAttachment] = field(default_factory=list)
+
+
+def search_text(text: str, names: list[str], limit: int) -> str:
+    """The text kept for search: the message text and the attachments' names, cut to `limit` characters (0: none)."""
+    if limit <= 0:
+        return ''
+    text = re.sub(r'\s+', ' ', ' '.join([text or ''] + [n for n in names if n])).strip()
+    return text[:limit]
+
+
+async def add_attachments(s: AsyncSession, space: str, item: UtcItem, found: list[NewAttachment]) -> int:
+    """Record an item's attachments once each (by part); taking the same item in again adds nothing."""
+    if not found:
+        return 0
+    have = set((await s.execute(select(UtcAttachment.part).where(
+        UtcAttachment.space == space, UtcAttachment.item_id == item.id))).scalars())
+    added = 0
+    for a in found:
+        if a.part in have:
+            continue
+        have.add(a.part)
+        s.add(UtcAttachment(id=uuid.uuid4(), space=space, item_id=item.id, part=a.part[:255], name=a.name[:255],
+                            media_type=a.media_type[:128], size=a.size, kind=classify(a.media_type, a.name),
+                            source_ref=a.source_ref, state='waiting', target='', link='', reason='', task='',
+                            attempts=0))
+        added += 1
+    await s.flush()
+    return added
 
 
 async def put_item(s: AsyncSession, space: str, ident: UtcIdentity | None, new: NewItem) -> tuple[UtcItem, bool]:
@@ -153,6 +184,10 @@ async def put_item(s: AsyncSession, space: str, ident: UtcIdentity | None, new: 
             # The room key arrived after the message: the placeholder becomes the readable message.
             row.kind, row.preview = new.kind, new.preview
             changed = True
+        if new.body and not row.body:
+            row.body = new.body
+        if new.attachments and await add_attachments(s, space, row, new.attachments):
+            changed = True
         if new.direction == 'in' and row.spam != new.spam:
             row.spam = new.spam
             row.folder = folder
@@ -161,9 +196,10 @@ async def put_item(s: AsyncSession, space: str, ident: UtcIdentity | None, new: 
                   source_thread=new.source_thread, message_id=new.message_id[:998], channel=new.channel,
                   kind=new.kind, direction=new.direction, identity_id=ident.id if ident else None,
                   sender_name=clean_name(new.sender_name), title=new.title[:300], preview=new.preview,
-                  spam=new.spam, folder=folder, sent_at=new.sent_at)
+                  spam=new.spam, folder=folder, sent_at=new.sent_at, body=new.body)
     s.add(row)
     await s.flush()
+    await add_attachments(s, space, row, new.attachments)
     return row, True
 
 
@@ -189,7 +225,8 @@ def parse_time(value: str | None) -> dt.datetime:
 
 # ---------------------------------------------------------------------------------------------------- mail
 async def take_mail(s: AsyncSession, space: str, own: tuple[str, ...], email: dict, boxes: dict[str, str],
-                    preview_chars: int, address_book: set[str] = frozenset()) -> UtcItem | None:
+                    preview_chars: int, address_book: set[str] = frozenset(), search_chars: int = 0
+                    ) -> UtcItem | None:
     roles = {boxes.get(m, '') for m, on in (email.get('mailboxIds') or {}).items() if on}
     keywords = {k.lower() for k, on in (email.get('keywords') or {}).items() if on}
     if 'drafts' in roles or '$draft' in keywords:
@@ -213,12 +250,14 @@ async def take_mail(s: AsyncSession, space: str, own: tuple[str, ...], email: di
         ident = await identity(s, space, 'email', address, sender.get('name') or '', known=address in address_book)
         name = sender.get('name') or address
     message_ids = email.get('messageId') or []
+    found = mail_attachments(email)
     item, _ = await put_item(s, space, ident, NewItem(
         source='jmap', source_id=email['id'], source_thread=email.get('threadId') or '',
         message_id=message_ids[0] if message_ids else '', channel='mail',
         direction='out' if outgoing else 'in', sent_at=parse_time(email.get('receivedAt') or email.get('sentAt')),
         preview=short(email.get('preview') or '', preview_chars), title=email.get('subject') or '',
-        sender_name=name, spam=spam and not outgoing))
+        sender_name=name, spam=spam and not outgoing,
+        body=search_text(mail_text(email), [a.name for a in found], search_chars), attachments=found))
     return item
 
 
@@ -271,7 +310,7 @@ async def update_room(s: AsyncSession, space: str, me: str, row: UtcRoom, state_
 
 
 async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: dict, preview_chars: int,
-                    names: dict[str, str]) -> UtcItem | None:
+                    names: dict[str, str], search_chars: int = 0) -> UtcItem | None:
     kind = event.get('type')
     if kind not in ('m.room.message', 'm.room.encrypted') or not event.get('event_id'):
         return None
@@ -280,6 +319,8 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
         if event.get('origin_server_ts') else now()
     if event.get('flyp_encrypted'):
         row.encrypted = True  # decrypted by the space's encryption worker (or still waiting for its key)
+    found: list[NewAttachment] = []
+    text = ''
     if kind == 'm.room.encrypted':
         preview = (UNREADABLE_WAITING if event.get('flyp_encrypted') else UNREADABLE)
         item_kind = 'encrypted'
@@ -288,7 +329,11 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
         content = event.get('content') or {}
         if 'm.new_content' in content:
             return None  # an edit; the original stays
-        preview = content.get('body') or ''
+        preview = text = content.get('body') or ''
+        media = chat_attachment(event['event_id'], content)
+        if media:
+            found.append(media)
+            text = ''  # a file's body is its name, kept with the attachment
         if content.get('msgtype') not in (None, 'm.text', 'm.notice', 'm.emote'):
             preview = '[%s] %s' % ((content.get('msgtype') or 'message').removeprefix('m.'), preview)
         item_kind = 'message'
@@ -305,7 +350,8 @@ async def take_chat(s: AsyncSession, space: str, me: str, row: UtcRoom, event: d
     item, _ = await put_item(s, space, ident, NewItem(
         source='matrix', source_id=event['event_id'], source_thread=row.room_id, channel=row.channel,
         direction=direction, sent_at=sent_at, preview=short(preview, preview_chars), kind=item_kind,
-        title=row.name, sender_name=name))
+        title=row.name, sender_name=name, body=search_text(text, [a.name for a in found], search_chars),
+        attachments=found))
     return item
 
 

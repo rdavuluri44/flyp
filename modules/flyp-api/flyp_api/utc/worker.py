@@ -5,8 +5,9 @@
 Mail: a short poll of the space's mail server (`Email/changes` since the last state; setting
 `utc_mail_poll_seconds`). The first run takes in the last `utc_first_import_days` days. Chat: Matrix `/sync` with
 the space's own device, waiting up to `utc_chat_wait_seconds` for new events, unless the space has an encryption
-worker (`matrix.worker_url`), which then syncs instead and hands its events to the API's intake. Logs carry counts
-only, never senders, subjects or text.
+worker (`matrix.worker_url`), which then syncs instead and hands its events to the API's intake. Attachments: every
+`utc_attachment_poll_seconds` the waiting attachments of items in threads are filed into the space's Nextcloud or
+Paperless (`attachments.py`). Logs carry counts only, never senders, subjects, file names or text.
 """
 from __future__ import annotations
 
@@ -15,12 +16,15 @@ import datetime as dt
 import logging
 from typing import Callable
 
+import httpx
+
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from .. import logs
 from ..models import UtcCursor, now
 from ..settings import Config, from_environment
 from . import index
+from .attachments import file_once
 from .jmap import Jmap, JmapError
 from .matrix import Matrix, MatrixError
 from .spaces import Space, load
@@ -52,10 +56,10 @@ async def mail_once(factory: async_sessionmaker, config: Config, space: Space, j
         count = 0
         if not state.value:
             since = (clock() - dt.timedelta(days=config.utc_first_import_days)).strftime('%Y-%m-%dT%H:%M:%SZ')
-            emails, new_state = await jmap.recent(since)
+            emails, new_state = await jmap.recent(since, body_chars=config.utc_search_text_chars)
             for email in reversed(emails):
                 if await index.take_mail(s, space.name, space.mail.addresses, email, boxes, config.utc_preview_chars,
-                                         addresses):
+                                         addresses, config.utc_search_text_chars):
                     count += 1
             state.value = new_state
         else:
@@ -69,10 +73,10 @@ async def mail_once(factory: async_sessionmaker, config: Config, space: Space, j
                         await s.commit()
                         return await mail_once(factory, config, space, jmap, clock)
                     raise
-                emails, _ = await jmap.emails(changed)
+                emails, _ = await jmap.emails(changed, body_chars=config.utc_search_text_chars)
                 for email in emails:
                     if await index.take_mail(s, space.name, space.mail.addresses, email, boxes,
-                                             config.utc_preview_chars, addresses):
+                                             config.utc_preview_chars, addresses, config.utc_search_text_chars):
                         count += 1
                 count += await index.forget_mail(s, space.name, destroyed)
                 state.value = new_state
@@ -134,7 +138,8 @@ async def take_rooms(s: AsyncSession, config: Config, space: Space, me: str, roo
             ev for ev in timeline if ev.get('type') == 'm.room.member'])
         names = member_names(state_events + timeline)
         for event in timeline:
-            if await index.take_chat(s, space.name, me, row, event, config.utc_preview_chars, names):
+            if await index.take_chat(s, space.name, me, row, event, config.utc_preview_chars, names,
+                                       config.utc_search_text_chars):
                 count += 1
     for room_id, invited in (rooms.get('invite') or {}).items():
         events = (invited.get('invite_state') or {}).get('events') or []
@@ -188,6 +193,28 @@ async def chat_loop(factory: async_sessionmaker, config: Config, space: Space) -
         failures += 1
 
 
+# ---------------------------------------------------------------------------------------------------- attachments
+async def attachments_loop(factory: async_sessionmaker, config: Config, space: Space) -> None:
+    failures = 0
+    while True:
+        http = httpx.AsyncClient(timeout=120)
+        jmap = Jmap(space.mail.url, space.mail.login()) if space.mail else None
+        try:
+            while True:
+                await file_once(factory, config, space, http, jmap)
+                failures = 0
+                await asyncio.sleep(config.utc_attachment_poll_seconds)
+        except Exception as error:  # noqa: BLE001 - any failure: log its kind (never content), wait, retry
+            logs.event('utc_source_failed', logging.WARNING, space=space.name, source='attachments',
+                       reason=type(error).__name__, code=getattr(error, 'kind', None))
+        finally:
+            await http.aclose()
+            if jmap:
+                await jmap.close()
+        await asyncio.sleep(RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)])
+        failures += 1
+
+
 async def main() -> None:
     config = from_environment()
     logs.setup()
@@ -201,6 +228,8 @@ async def main() -> None:
         if space.matrix and not space.matrix.worker_url:
             # With an encryption worker, the worker is the space's Matrix device and hands events to the intake.
             tasks.append(asyncio.create_task(chat_loop(factory, config, space)))
+        if space.files or space.docs:
+            tasks.append(asyncio.create_task(attachments_loop(factory, config, space)))
     logs.event('utc_worker_started', count=len(spaces))
     if not tasks:
         logs.event('utc_no_spaces', logging.WARNING)

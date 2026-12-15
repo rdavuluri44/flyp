@@ -6,6 +6,7 @@ library for Python met the "one maintainer" point; jmapc is GPL-3.0).
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -15,7 +16,15 @@ SUBMISSION = 'urn:ietf:params:jmap:submission'
 CONTACTS = 'urn:ietf:params:jmap:contacts'
 
 EMAIL_PROPERTIES = ['id', 'threadId', 'mailboxIds', 'keywords', 'from', 'to', 'cc', 'subject', 'receivedAt',
-                    'sentAt', 'preview', 'messageId', 'inReplyTo', 'references']
+                    'sentAt', 'preview', 'messageId', 'inReplyTo', 'references', 'textBody', 'bodyValues',
+                    'attachments']
+
+
+def body_arguments(body_chars: int) -> dict:
+    """Ask for the text body (for search), at most about `body_chars` characters (UTF-8: up to 4 bytes each)."""
+    if body_chars <= 0:
+        return {}
+    return {'fetchTextBodyValues': True, 'maxBodyValueBytes': body_chars * 4}
 
 
 class JmapError(Exception):
@@ -32,6 +41,7 @@ class Jmap:
         self.http = client or httpx.AsyncClient(timeout=30)
         self.account_id: str | None = None
         self.api_url: str | None = None
+        self.download_path = '/jmap/download/{accountId}/{blobId}/{name}?accept={type}'
 
     async def session(self) -> dict:
         r = await self.http.get(self.url + '/.well-known/jmap', auth=self.auth, follow_redirects=True)
@@ -42,6 +52,9 @@ class Jmap:
         self.account_id = data['primaryAccounts'][MAIL]
         # The server's own apiUrl names its public address; inside the network we call the same path here.
         self.api_url = self.url + '/jmap'
+        # The same for downloads: keep the path of the server's template (RFC 8620, 6.2), call it here.
+        template = data.get('downloadUrl') or '/jmap/download/{accountId}/{blobId}/{name}?accept={type}'
+        self.download_path = '/' + template.split('://', 1)[-1].split('/', 1)[-1] if '://' in template else template
         return data
 
     async def calls(self, calls: list[list], using: tuple[str, ...] = (CORE, MAIL)) -> list[list]:
@@ -68,13 +81,14 @@ class Jmap:
         result = await self.call('Mailbox/get', {'ids': None, 'properties': ['id', 'role', 'name']})
         return {m['id']: (m.get('role') or '') for m in result['list']}
 
-    async def emails(self, ids: list[str]) -> tuple[list[dict], str]:
+    async def emails(self, ids: list[str], body_chars: int = 0) -> tuple[list[dict], str]:
         if not ids:
             return [], ''
-        result = await self.call('Email/get', {'ids': ids, 'properties': EMAIL_PROPERTIES})
+        result = await self.call('Email/get', {'ids': ids, 'properties': EMAIL_PROPERTIES,
+                                               **body_arguments(body_chars)})
         return result['list'], result.get('state', '')
 
-    async def recent(self, after_iso: str, limit: int = 500) -> tuple[list[dict], str]:
+    async def recent(self, after_iso: str, limit: int = 500, body_chars: int = 0) -> tuple[list[dict], str]:
         """Mail received after a time, newest first, with the Email state to continue from."""
         if self.account_id is None:
             await self.session()
@@ -83,7 +97,7 @@ class Jmap:
                              'sort': [{'property': 'receivedAt', 'isAscending': False}], 'limit': limit}, 'q'],
             ['Email/get', {'accountId': self.account_id, '#ids': {'resultOf': 'q', 'name': 'Email/query',
                                                                   'path': '/ids'},
-                           'properties': EMAIL_PROPERTIES}, 'g']])
+                           'properties': EMAIL_PROPERTIES, **body_arguments(body_chars)}, 'g']])
         for name, result, _ in responses:
             if name == 'error':
                 raise JmapError(result.get('type', 'error'), result)
@@ -109,6 +123,26 @@ class Jmap:
                 if isinstance(entry, dict) and entry.get('address'):
                     found.add(entry['address'].strip().lower())
         return found, result.get('state', '')
+
+    async def download(self, blob_id: str, name: str, media_type: str, max_bytes: int) -> bytes:
+        """One blob (an attachment), refused with `too_large` past `max_bytes`."""
+        if self.account_id is None:
+            await self.session()
+        path = self.download_path.format(accountId=quote(self.account_id, safe=''), blobId=quote(blob_id, safe=''),
+                                         name=quote(name or 'attachment', safe=''),
+                                         type=quote(media_type or 'application/octet-stream', safe=''))
+        async with self.http.stream('GET', self.url + path, auth=self.auth) as r:
+            if r.status_code in (401, 403):
+                raise JmapError('unauthorized')
+            if r.status_code == 404:
+                raise JmapError('blob_not_found')
+            r.raise_for_status()
+            data = bytearray()
+            async for chunk in r.aiter_bytes():
+                data += chunk
+                if len(data) > max_bytes:
+                    raise JmapError('too_large')
+        return bytes(data)
 
     # ------------------------------------------------------------------------------------------------ sending
     async def send(self, sender: str, to: list[dict], subject: str, text: str, in_reply_to: str = '',

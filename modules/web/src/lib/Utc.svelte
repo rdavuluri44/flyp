@@ -1,22 +1,27 @@
 <script lang="ts">
 	// Unified Threaded Communication: threads by contact and by subject, one thread with mail and chat together,
-	// Requests, Junk, the contact card and the reply box. Guide: docs/guides/unified-threaded-communication.md.
+	// Requests, Junk, the contact card, the reply box, search within the space and attachments as links.
+	// Guide: docs/guides/unified-threaded-communication.md.
 	import { onMount } from 'svelte';
 	import type { Api } from './api';
 	import { explain } from './messages';
 	import {
 		CHANNEL_LABEL,
 		IDENTITY_LABEL,
+		attachmentStatus,
 		author,
 		guessKind,
 		inOrder,
 		newestFirst,
 		replyRoute,
+		searchable,
+		size,
 		utc,
 		when,
 		type Card,
 		type ContactThread,
 		type Item,
+		type SearchResult,
 		type SubjectThread,
 		type UtcSpace
 	} from './utc';
@@ -43,6 +48,14 @@
 	let fileInto: Record<string, string> = $state({});
 	let newIdentity = $state('');
 	let newName = $state('');
+	let query = $state('');
+	let results: SearchResult | null = $state(null);
+
+	const runSearch = () =>
+		run(async () => {
+			results = await u.search(space, query);
+		});
+	const clearSearch = () => { query = ''; results = null; };
 
 	async function run(task: () => Promise<void>) {
 		busy = true;
@@ -74,7 +87,7 @@
 		})
 	);
 
-	const switchSpace = () => run(async () => { open = null; await refresh(); });
+	const switchSpace = () => run(async () => { open = null; results = null; await refresh(); });
 
 	const openPerson = (id: string) =>
 		run(async () => {
@@ -146,6 +159,49 @@
 				{#each spaces as s (s.name)}<option value={s.name}>{s.name}{s.kind === 'family' ? ' (family)' : ''}</option>{/each}
 			</select>
 		{/if}
+		<form class="search" role="search" onsubmit={(e) => { e.preventDefault(); runSearch(); }}>
+			<label for="utc-search" class="sr-only">Search this space</label>
+			<input id="utc-search" type="search" placeholder="Search subjects, people and messages in {space}" bind:value={query} maxlength="200" />
+			<button type="submit" disabled={busy || !searchable(query)}>Search</button>
+			{#if results}<button type="button" class="link" onclick={clearSearch}>Clear</button>{/if}
+		</form>
+
+		{#if results}
+			<section class="results" aria-label="Search results">
+				<h3>Results for “{results.query}”</h3>
+				{#if results.people.length}
+					<p class="label">People</p>
+					<ul class="list">
+						{#each results.people as p (p.id)}
+							<li><button class="row" onclick={() => openPerson(p.id)}><strong>{p.name}</strong>{#if p.state !== 'known'}<span class="meta">{p.state === 'blocked' ? 'blocked' : 'in Requests'}</span>{/if}</button></li>
+						{/each}
+					</ul>
+				{/if}
+				{#if results.subjects.length}
+					<p class="label">Subjects</p>
+					<ul class="list">
+						{#each results.subjects as sub (sub.id)}
+							<li><button class="row" onclick={() => openSubject(sub.id)}><strong>{sub.name}</strong><span class="meta">{sub.count} items</span></button></li>
+						{/each}
+					</ul>
+				{/if}
+				<p class="label">Messages</p>
+				<ul class="list">
+					{#each results.items as it (it.id)}
+						<li>
+							<button class="row" onclick={() => it.person && openPerson(it.person.id)} disabled={!it.person}>
+								<strong>{author(it)}</strong>
+								<span class="meta"><span class="chip {it.channel}">{CHANNEL_LABEL[it.channel]}</span> {when(it.sent_at)}{it.folder === 'requests' ? ' · in Requests' : ''}</span>
+								<span class="preview">{it.title ? it.title + ': ' : ''}{it.preview}</span>
+							</button>
+						</li>
+					{:else}
+						<li class="hint">No messages match.</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
 		<div class="tabs" role="tablist">
 			<button role="tab" aria-selected={tab === 'contacts'} onclick={() => (tab = 'contacts')}>By contact</button>
 			<button role="tab" aria-selected={tab === 'subjects'} onclick={() => (tab = 'subjects')}>By subject</button>
@@ -277,6 +333,16 @@
 							</div>
 							{#if it.title && it.channel === 'mail'}<div class="title">{it.title}</div>{/if}
 							<p class:muted={it.kind !== 'message'}>{it.preview}</p>
+							{#if it.attachments.length}
+								<ul class="files" aria-label="Attachments">
+									{#each it.attachments as a (a.id)}
+										<li>
+											{#if a.link}<a href={a.link} target="_blank" rel="noopener noreferrer">{a.name}</a>{:else}{a.name}{/if}
+											<span class="meta">{size(a.size)}, {attachmentStatus(a, it.folder)}</span>
+										</li>
+									{/each}
+								</ul>
+							{/if}
 							<div class="chips">
 								{#each it.subjects as sub (sub.id)}
 									<span class="chip subject">{sub.name} <button class="link" aria-label="Remove from {sub.name}" onclick={() => untag(it, sub.id)}>×</button></span>
@@ -335,5 +401,12 @@
 	.danger { background: #a40000; }
 	.card { margin: 0.5rem 0 1rem; }
 	.hint { color: #555; }
+	.search { display: flex; gap: 0.5rem; align-items: center; margin: 1rem 0 0; }
+	.search input { flex: 1; font: inherit; padding: 0.5rem; border: 1px solid #767676; border-radius: 4px; }
+	.results { margin: 1rem 0; padding: 0.5rem 0.75rem; border: 1px solid #ddd; border-radius: 6px; }
+	.label { font-weight: 600; margin: 0.75rem 0 0.25rem; }
+	.files { list-style: none; padding: 0; margin: 0.25rem 0; }
+	.files li { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; }
+	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.error { color: #a40000; }
 </style>
