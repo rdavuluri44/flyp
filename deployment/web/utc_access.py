@@ -21,6 +21,16 @@ For every space the apps part made (`<apps root>/spaces/*/space.json`):
   "Flyp UTC" is issued once (`files-token`) and replaced only when Nextcloud refuses it.
 * **Attachments (Paperless-ngx):** the space's Paperless administrator secret, made by the apps part, copied for the
   API's container user.
+* **Tasks (Vikunja):** the space's Vikunja has the UTC's own account `flyp-utc`, made with Vikunja's command line
+  (`vikunja user create`) with a random password nobody keeps: password sign-in is off there (`auth.local.enabled:
+  false`), so nobody can sign in as it. Vikunja issues API tokens only to a signed-in person, so its API token
+  ("Flyp UTC", `tasks-token`) is written straight into Vikunja's `api_tokens` table, the way Vikunja 2.8 stores one:
+  `tk_` and 40 hexadecimal characters, kept only as its SHA-256 (register of our changes to upstream apps). It may
+  only read and make projects, make and read tasks, share a project and look a user up, and it is replaced only
+  when Vikunja refuses it. The project "From messages" is made (or found) and shared, with write permission, with
+  each owner who has a Vikunja account (it appears at their first sign-in through authentik; matched by their
+  authentik subject, else by username). An owner without one yet is shared with at a later run, or by the API when
+  a task is made.
 * `spaces.json` for the API and the worker (names, addresses and file paths, no secrets).
 
 Secrets are never printed. Each step can be run again: what exists is checked and left alone.
@@ -29,12 +39,14 @@ Secrets are never printed. Each step can be run again: what exists is checked an
 
 `--test-people` also issues chat tokens for test people (used only by the end-to-end check), kept under
 `<secrets>/web/utc-test/`: one for plain requests (`FLYPTEST`) and one for the test person's own encrypting client
-(`FLYPTESTCRYPTO`), with its store key.
+(`FLYPTESTCRYPTO`), with its store key; and for every space with Vikunja a second token of `flyp-utc` that may also
+change tasks (`<space>-tasks-token`, title "Flyp UTC end-to-end check"), so the check can mark a task done.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
@@ -42,6 +54,7 @@ import secrets as random_secrets
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -51,6 +64,20 @@ CRYPTO_WORKER = 'http://flyp-utc-crypto:8010'  # deployment/web/compose.yml
 TOKEN = re.compile(r'\bmct_[A-Za-z0-9_]+\b')
 APP_PASSWORD = re.compile(r'^\s*([A-Za-z0-9]{40,})\s*$', re.M)
 PAPERLESS_ADMIN = 'flyp-admin'  # deployment/apps (PAPERLESS_ADMIN_USER)
+VIKUNJA_UTC_USER = 'flyp-utc'  # the UTC's own account in each space's Vikunja (flyp_api/utc/tasks.py)
+VIKUNJA_UTC_MAIL = 'flyp-utc@flyp.invalid'  # Vikunja wants an address; nothing is ever mailed (its mailer is off)
+TASKS_TOKEN_TITLE = 'Flyp UTC'
+TASKS_TEST_TOKEN_TITLE = 'Flyp UTC end-to-end check'
+# Least privilege for what the UTC does (keys from GET /api/v1/routes of Vikunja 2.8.0): find or make the project
+# "From messages", share it, look an owner up, make and read tasks.
+TASKS_PERMISSIONS = {'projects': ['read_all', 'create'], 'projects_users': ['read_all', 'create'],
+                     'tasks': ['create', 'read_one'], 'other': ['users']}
+TASKS_TEST_PERMISSIONS = {'tasks': ['read_one', 'update']}
+# The token is never shown to anyone and is replaced whenever Vikunja refuses it; a short life would only add an
+# outage when nobody runs this script in time. Vikunja requires an expiry date.
+TASKS_TOKEN_DAYS = 5 * 365
+PROJECT_TITLE = 'From messages'  # flyp_api/utc/tasks.py
+SHARE_WRITE = 1
 
 
 def run(*args: str, input_: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -182,6 +209,136 @@ def ensure_files_token(space: str, uid: str, store: Path, host: str) -> str:
     return 'issued' if files_token_works(space, uid, found[-1], host) else 'issued, not accepted yet'
 
 
+def vikunja_db(space: str, sql: str, **values: str) -> subprocess.CompletedProcess:
+    """SQL in the space's Vikunja database, as PostgreSQL's superuser in the shared PostgreSQL container. Values are
+    passed as psql variables (quoted by psql); the SQL comes on standard input, so nothing secret is on a command
+    line."""
+    args = ['docker', 'exec', '-i', 'flyp-postgres', 'psql', '-U', 'postgres', '-d', f'sp_{space}_vikunja', '-qtA',
+            '-v', 'ON_ERROR_STOP=1']
+    for key, value in values.items():
+        args += ['-v', f'{key}={value}']
+    return run(*args, input_=sql, check=False)
+
+
+def vikunja_user_id(space: str) -> int | None:
+    done = vikunja_db(space, "SELECT id FROM users WHERE username = :'name' AND issuer = 'local';\n",
+                      name=VIKUNJA_UTC_USER)
+    found = done.stdout.split()
+    return int(found[0]) if done.returncode == 0 and found else None
+
+
+def ensure_vikunja_account(space: str) -> tuple[str, int | None]:
+    """The UTC's own Vikunja account: made once with Vikunja's command line, with a random password that is not
+    kept (password sign-in is off in Vikunja here)."""
+    found = vikunja_user_id(space)
+    if found is not None:
+        return 'exists', found
+    done = run('docker', 'exec', f'flyp-space-{space}-vikunja', '/app/vikunja/vikunja', 'user', 'create',
+               '-u', VIKUNJA_UTC_USER, '-e', VIKUNJA_UTC_MAIL, '-p', random_secrets.token_urlsafe(32), check=False)
+    found = vikunja_user_id(space)
+    if found is None:
+        return 'not made (vikunja exit %d)' % done.returncode, None
+    return 'made', found
+
+
+def vikunja_call(space: str, method: str, path: str, token: str, body: dict | None = None) -> tuple[int, object]:
+    ip = container_ip(f'flyp-space-{space}-vikunja')
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f'http://{ip}:3456/api/v1{path}', data=data, method=method, headers={
+        'Authorization': 'Bearer ' + token, 'Accept': 'application/json', 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, None
+    except (urllib.error.URLError, OSError, ValueError):
+        return 0, None
+
+
+def tasks_token_works(space: str, token: str, path: str = '/projects?per_page=1') -> bool:
+    """Vikunja accepts the token for this call (it answers 401 to a refused or expired token, or to a call outside
+    the token's permissions; a missing task is 404)."""
+    status = vikunja_call(space, 'GET', path, token)[0]
+    return 200 <= status < 500 and status != 401
+
+
+def issue_tasks_token(space: str, owner_id: int, title: str, permissions: dict) -> str | None:
+    """A Vikunja 2.8 API token, written the way Vikunja itself stores one (pkg/models/api_tokens.go): `tk_` and 40
+    lowercase hexadecimal characters, kept in its table only as the SHA-256 of the whole token. An earlier token of
+    the same title is removed first."""
+    token = 'tk_' + random_secrets.token_hex(20)
+    sql = ("DELETE FROM api_tokens WHERE owner_id = :'owner' AND title = :'title';\n"
+           'INSERT INTO api_tokens (title, token_sha256, permissions, expires_at, created, owner_id) '
+           "VALUES (:'title', :'hash', :'permissions', (now() AT TIME ZONE 'UTC') + make_interval(days => :'days'), "
+           "now() AT TIME ZONE 'UTC', :'owner');\n")
+    done = vikunja_db(space, sql, owner=str(owner_id), title=title, hash=hashlib.sha256(token.encode()).hexdigest(),
+                      permissions=json.dumps(permissions, separators=(',', ':')), days=str(TASKS_TOKEN_DAYS))
+    return token if done.returncode == 0 else None
+
+
+def ensure_tasks_token(space: str, owner_id: int, store: Path, title: str, permissions: dict,
+                       check: str = '/projects?per_page=1') -> str:
+    if store.is_file() and tasks_token_works(space, store.read_text().strip(), check):
+        return 'kept'
+    token = issue_tasks_token(space, owner_id, title, permissions)
+    if token is None:
+        return 'token not issued (psql failed)'
+    write_private(store, token)
+    return 'issued' if tasks_token_works(space, token, check) else 'issued, not accepted by Vikunja'
+
+
+def vikunja_username(space: str, owner: str) -> str | None:
+    """The owner's Vikunja account, made at their first sign-in through authentik: found by their authentik subject
+    (the provider's hashed user id; Vikunja gives a random name when the username is taken), else by username."""
+    uid = authentik_uid(owner)
+    if uid:
+        done = vikunja_db(space, "SELECT username FROM users WHERE subject = :'sub' AND issuer <> 'local';\n", sub=uid)
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.split()[0]
+    done = vikunja_db(space, "SELECT username FROM users WHERE lower(username) = lower(:'name') "
+                             "AND issuer <> 'local';\n", name=owner)
+    return done.stdout.split()[0] if done.returncode == 0 and done.stdout.strip() else None
+
+
+def ensure_tasks_project(space: str, token: str, owners: list[str]) -> str:
+    """The project "From messages" of the UTC's account, shared with each owner who has a Vikunja account."""
+    status, found = vikunja_call(space, 'GET', '/projects?per_page=50&s=' + urllib.parse.quote(PROJECT_TITLE), token)
+    if status != 200:
+        return f'project not read (HTTP {status})'
+    mine = [p for p in found or [] if p.get('title') == PROJECT_TITLE and not p.get('is_archived')
+            and (p.get('owner') or {}).get('username') == VIKUNJA_UTC_USER]
+    if mine:
+        project = min(p['id'] for p in mine)
+    else:
+        status, made = vikunja_call(space, 'PUT', '/projects', token, {
+            'title': PROJECT_TITLE,
+            'description': 'Tasks made from messages in Flyp. Each task links back to its message.'})
+        if status not in (200, 201):
+            return f'project not made (HTTP {status})'
+        project = made['id']
+    status, users = vikunja_call(space, 'GET', f'/projects/{project}/users', token)
+    have = {(u.get('username') or '').lower() for u in users or []} if status == 200 else set()
+    shared, waiting = [], []
+    for owner in owners:
+        name = vikunja_username(space, owner)
+        if name is None:
+            waiting.append(owner)
+            continue
+        if name.lower() not in have:
+            status, _ = vikunja_call(space, 'PUT', f'/projects/{project}/users', token,
+                                     {'username': name, 'permission': SHARE_WRITE})
+            if status not in (200, 201):
+                waiting.append(owner)
+                continue
+        shared.append(owner)
+    state = 'project ready'
+    if shared:
+        state += ', shared with ' + ', '.join(shared)
+    if waiting:
+        state += ', waiting for the first sign-in of ' + ', '.join(waiting)
+    return state
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--test-people', nargs='*', default=[])
@@ -253,8 +410,27 @@ def main(argv: list[str] | None = None) -> int:
                              'public_url': f'https://docs-{name}.{domain}', 'user': PAPERLESS_ADMIN,
                              'secret_file': f'/run/flyp/utc/{name}/docs'}
             docs_state = 'ready'
+        tasks_state = 'no app'
+        if is_running(f'flyp-space-{name}-vikunja'):
+            made, owner_id = ensure_vikunja_account(name)
+            tasks_state = made
+            if owner_id is not None:
+                stored = keep_dir / name / 'tasks-token'
+                tasks_state += ', ' + ensure_tasks_token(name, owner_id, stored, TASKS_TOKEN_TITLE, TASKS_PERMISSIONS)
+                if stored.is_file() and tasks_token_works(name, stored.read_text().strip()):
+                    tasks_state += ', ' + ensure_tasks_project(name, stored.read_text().strip(), owners)
+                    write_private(run_dir / name / 'tasks', stored.read_text().strip(), uid=API_UID)
+                    entry['tasks'] = {'url': f'http://flyp-space-{name}-vikunja:3456',
+                                      'public_url': f'https://tasks-{name}.{domain}', 'user': VIKUNJA_UTC_USER,
+                                      'secret_file': f'/run/flyp/utc/{name}/tasks'}
+                if args.test_people:
+                    test_state = ensure_tasks_token(
+                        name, owner_id, secrets / 'web' / 'utc-test' / f'{name}-tasks-token', TASKS_TEST_TOKEN_TITLE,
+                        TASKS_TEST_PERMISSIONS, check='/tasks/0')
+                    tasks_state += f' (test token {test_state})'
         entries.append(entry)
-        print(f'{name}: mail {mail_state}; chat {chat_state}; files {files_state}; documents {docs_state}')
+        print(f'{name}: mail {mail_state}; chat {chat_state}; files {files_state}; documents {docs_state}; '
+              f'tasks {tasks_state}')
     for person in args.test_people:
         registered = ensure_matrix_user(person)
         state = ensure_token(person, 'FLYPTEST', secrets / 'web' / 'utc-test' / f'{person}-matrix-token', synapse_ip,

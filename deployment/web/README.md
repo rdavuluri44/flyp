@@ -25,8 +25,11 @@ copied to the base folder on the machine, never committed) with `FLYP_TEST_DOMAI
      secret copied for the container user, a Matrix device token per person's space (registered in the Matrix
      Authentication Service, linked to authentik), the family space's own Matrix account and device token, each
      space's crypto store key, for attachments a Nextcloud app password ("Flyp UTC", for the owner's account or the
-     family space's own account, made if missing) and the space's Paperless administrator secret, and `spaces.json`. With `FLYP_UTC_TEST_PEOPLE=demo2` it also issues two chat tokens
-     for the test person (a plain one and one for its own encrypting client), used only by the end-to-end check;
+     family space's own account, made if missing) and the space's Paperless administrator secret, for tasks the UTC's
+     own Vikunja account `flyp-utc` with its API token ("Flyp UTC", written into Vikunja's token table) and the shared
+     project "From messages", and `spaces.json`. With `FLYP_UTC_TEST_PEOPLE=demo2` it also issues two chat tokens
+     for the test person (a plain one and one for its own encrypting client) and, per space, a second Vikunja token
+     that may also change tasks, used only by the end-to-end check;
    - saves the running containers' logs, compressed, under `/var/log/flyp/web` (kept 30 days) before recreating it;
    - builds the images `flyp-api:<revision>` and `flyp-utc-crypto:<revision>` (base images pinned by digest), starts
      them, waits until the API is healthy and records the revision in the web folder's `REVISION`.
@@ -34,7 +37,9 @@ copied to the base folder on the machine, never committed) with `FLYP_TEST_DOMAI
    unknown sender, a subject from two people on two channels, replies by mail and by chat, and an end-to-end encrypted
    room from demo2's own encrypting client, started next to the check as `flyp-utc-e2e-person` and removed after;
    search within a space; a photo and a PDF by mail and a photo by chat filed into demo1's Nextcloud and Paperless,
-   and nothing filed twice when the mail is taken in again; one line per step; the Flyp API user `demo1` it makes is
+   and nothing filed twice when the mail is taken in again; tasks made from the family mail and from demo2's chat
+   message in demo1's Vikunja, once each, with the excerpt and link back, shown in the thread and shown done once
+   marked done in Vikunja, and the task refusals; one line per step; the Flyp API user `demo1` it makes is
    removed at the end; the test photos and documents stay in demo1's apps).
 4. Check from a computer that trusts the test system's certificate authority:
    `python modules/flyp-api/tests/remote_check.py https://app.<domain> --ca <ca file>` (software passkeys; leaves a
