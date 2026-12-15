@@ -520,10 +520,12 @@ def main() -> None:
         family_side = wait_for('the family space indexed demo1 (as mail)', lambda: request_from(
             demo1.address, 'family', ('requests', 'contacts')))
         step('the family space indexed the mail from demo1', family_side['last']['channel'] == 'mail')
-        r = browser.c.get('/api/utc/family/search', params={'q': f'Groceries {TAG}'}).json()
-        mine = browser.c.get('/api/utc/demo1/search', params={'q': f'Groceries {TAG}'}).json()
-        step("search in family finds the family-only mail; the same search in demo1 does not (one space at a time)",
-             len(r['items']) == 1 and mine['items'] == [])
+        theirs = browser.c.get('/api/utc/family/search', params={'q': f'Groceries {TAG}'})
+        mine = browser.c.get('/api/utc/demo1/search', params={'q': f'Groceries {TAG}'})
+        found = (theirs.status_code, len(theirs.json().get('items', [])), mine.status_code,
+                 len(mine.json().get('items', [])))
+        step(f"search in family finds the family-only mail; the same search in demo1 does not (one space at a time; "
+             f"status and items: {found})", found == (200, 1, 200, 0))
     finally:
         remove_api_user('demo1')
         print('cleanup: Flyp API user demo1 removed (its name is free again)')
