@@ -520,6 +520,10 @@ def main() -> None:
         family_side = wait_for('the family space indexed demo1 (as mail)', lambda: request_from(
             demo1.address, 'family', ('requests', 'contacts')))
         step('the family space indexed the mail from demo1', family_side['last']['channel'] == 'mail')
+        # The family space may know demo1 from an earlier run (the step above then finds an older mail): wait until
+        # this run's mail is taken in there.
+        wait_for("this run's mail is in the family space's index", lambda: browser.c.get(
+            '/api/utc/family/search', params={'q': f'Groceries {TAG}'}).json().get('items'))
         theirs = browser.c.get('/api/utc/family/search', params={'q': f'Groceries {TAG}'})
         mine = browser.c.get('/api/utc/demo1/search', params={'q': f'Groceries {TAG}'})
         found = (theirs.status_code, len(theirs.json().get('items', [])), mine.status_code,
