@@ -34,7 +34,9 @@ const API: Record<string, string> = {
 	utc_tasks_unreachable: 'The task could not be made: the task list did not answer. Try again later.',
 	utc_task_not_possible: 'Only a message can become a task.',
 	utc_task_title_invalid: 'The task title must be one line of at most 250 characters.',
-	utc_task_due_invalid: 'Choose a due date between the years 2000 and 2100, or leave it empty.'
+	utc_task_due_invalid: 'Choose a due date between the years 2000 and 2100, or leave it empty.',
+	utc_suggestion_not_found: 'This message has no task suggestion.',
+	utc_suggestion_made: 'A task was already made from this message.'
 };
 
 export function explain(error: unknown): string {

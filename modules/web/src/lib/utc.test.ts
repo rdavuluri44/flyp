@@ -5,17 +5,21 @@ import { ApiError } from './api';
 import {
 	attachmentStatus,
 	author,
+	dayLabel,
 	guessKind,
 	inOrder,
 	linkedItem,
 	newestFirst,
 	replyRoute,
 	searchable,
+	showsSuggestion,
 	size,
+	suggestionReason,
 	taskLabel,
 	utc,
 	type Attachment,
 	type Item,
+	type Suggestion,
 	type Task
 } from './utc';
 
@@ -37,6 +41,7 @@ function item(over: Partial<Item> = {}): Item {
 		tags: [],
 		attachments: [],
 		tasks: [],
+		suggestion: null,
 		can_reply: true,
 		...over
 	};
@@ -161,5 +166,53 @@ describe('UTC tasks from messages', () => {
 	it('explains the task refusals in plain words', () => {
 		expect(explain(new ApiError('utc_tasks_unreachable', 502))).toMatch(/did not answer/);
 		expect(explain(new ApiError('utc_task_due_invalid', 400))).toMatch(/due date/);
+	});
+});
+
+describe('UTC task suggestions', () => {
+	const s: Suggestion = { state: 'suggested', kind: 'request', title: 'Could you book the hall by Friday?',
+		due: '2026-12-18', reason: [{ kind: 'request', text: 'could you book' }, { kind: 'date', text: 'by Friday' }],
+		task_id: null };
+
+	it('says why a message looks like a task', () => {
+		expect(suggestionReason(s)).toBe('It says “could you book” and “by Friday”.');
+		expect(suggestionReason({ ...s, reason: [{ kind: 'bill', text: 'amount due' }, { kind: 'date', text: '20/12/2026' },
+			{ kind: 'time', text: '5 pm' }] })).toBe('It says “amount due”, “20/12/2026” and “5 pm”.');
+		expect(suggestionReason({ ...s, reason: [] })).toBe('');
+	});
+
+	it('shows the bar only for an open suggestion on a message, in a space with a task list', () => {
+		expect(showsSuggestion(item({ suggestion: s }), true)).toBe(true);
+		expect(showsSuggestion(item({ suggestion: s }), false)).toBe(false);
+		expect(showsSuggestion(item({ suggestion: { ...s, state: 'dismissed' } }), true)).toBe(false);
+		expect(showsSuggestion(item({ suggestion: { ...s, state: 'made' } }), true)).toBe(false);
+		expect(showsSuggestion(item(), true)).toBe(false);
+	});
+
+	it('shows a suggested due date as its calendar day', () => {
+		const now = new Date(2026, 11, 16, 10);
+		expect(dayLabel('2026-12-18', now)).toMatch(/18/);
+		expect(dayLabel('2027-01-05', now)).toMatch(/2027/);
+		expect(dayLabel(null, now)).toBe('');
+		expect(dayLabel('friday', now)).toBe('');
+	});
+
+	it('dismisses a suggestion and lists the open ones', async () => {
+		const seen: { url: string; method: string }[] = [];
+		const fake = async (url: RequestInfo | URL, init?: RequestInit) => {
+			seen.push({ url: String(url), method: init?.method ?? 'GET' });
+			return new Response(JSON.stringify(String(url).endsWith('/suggestions') ? { items: [], on: true }
+				: item({ suggestion: { ...s, state: 'dismissed' } })), { status: 200 });
+		};
+		const api = utc(client(fake as typeof fetch));
+		expect((await api.dismissSuggestion('home', 'i1')).suggestion?.state).toBe('dismissed');
+		expect((await api.suggestions('home')).on).toBe(true);
+		expect(seen).toEqual([{ url: '/api/utc/home/items/i1/suggestion/dismiss', method: 'POST' },
+			{ url: '/api/utc/home/suggestions', method: 'GET' }]);
+	});
+
+	it('explains the suggestion refusals in plain words', () => {
+		expect(explain(new ApiError('utc_suggestion_made', 409))).toMatch(/already made/);
+		expect(explain(new ApiError('utc_suggestion_not_found', 404))).toMatch(/no task suggestion/);
 	});
 });

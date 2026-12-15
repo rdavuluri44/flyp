@@ -11,13 +11,16 @@
 		IDENTITY_LABEL,
 		attachmentStatus,
 		author,
+		dayLabel,
 		guessKind,
 		inOrder,
 		linkedItem,
 		newestFirst,
 		replyRoute,
 		searchable,
+		showsSuggestion,
 		size,
+		suggestionReason,
 		taskLabel,
 		utc,
 		when,
@@ -32,7 +35,7 @@
 	let { api }: { api: Api } = $props();
 	const u = $derived(utc(api));
 
-	type Tab = 'contacts' | 'subjects' | 'requests' | 'junk';
+	type Tab = 'contacts' | 'subjects' | 'requests' | 'junk' | 'suggested';
 	let spaces: UtcSpace[] = $state([]);
 	let space = $state('');
 	let tab: Tab = $state('contacts');
@@ -40,6 +43,7 @@
 	let subjects: SubjectThread[] = $state([]);
 	let requests: ContactThread[] = $state([]);
 	let junk: Item[] = $state([]);
+	let suggested: Item[] = $state([]);
 	let keptDays = $state(30);
 	let open: { kind: 'person'; card: Card; items: Item[] } | { kind: 'subject'; name: string; id: string; items: Item[] } | null =
 		$state(null);
@@ -58,6 +62,7 @@
 	let taskDue = $state('');
 	let taskNote = $state('');
 	const hasTasks = $derived(spaces.find((s) => s.name === space)?.tasks ?? false);
+	const hasSuggestions = $derived(hasTasks && (spaces.find((s) => s.name === space)?.suggestions ?? false));
 
 	const runSearch = () =>
 		run(async () => {
@@ -79,7 +84,15 @@
 
 	async function refresh() {
 		if (!space) return;
-		const [c, s, r, j] = await Promise.all([u.contacts(space), u.subjects(space), u.requests(space), u.junk(space)]);
+		const on = spaces.find((x) => x.name === space);
+		const [c, s, r, j, g] = await Promise.all([
+			u.contacts(space),
+			u.subjects(space),
+			u.requests(space),
+			u.junk(space),
+			on?.tasks && on.suggestions ? u.suggestions(space) : Promise.resolve({ items: [] as Item[], on: false })
+		]);
+		suggested = g.items;
 		contacts = newestFirst(c.threads);
 		subjects = newestFirst(s.threads);
 		requests = newestFirst(r.requests);
@@ -149,7 +162,21 @@
 			replyTo = null;
 			await reopen();
 		});
-	const startTask = (item: Item) => { taskFor = item; taskTitle = ''; taskDue = ''; taskNote = ''; replyTo = null; };
+	const startTask = (item: Item, fromSuggestion = false) => {
+		taskFor = item;
+		// Made from a suggestion: the form comes filled in with its title and due date, both can be changed.
+		taskTitle = fromSuggestion ? (item.suggestion?.title ?? '') : '';
+		taskDue = fromSuggestion ? (item.suggestion?.due ?? '') : '';
+		taskNote = '';
+		replyTo = null;
+	};
+	const dismiss = (item: Item) =>
+		run(async () => {
+			await u.dismissSuggestion(space, item.id);
+			if (taskFor?.id === item.id) taskFor = null;
+			await reopen();
+		});
+	const openItem = (item: Item) => (item.person ? openPerson(item.person.id) : undefined);
 	const makeTask = () =>
 		run(async () => {
 			if (!taskFor) return;
@@ -232,6 +259,9 @@
 			<button role="tab" aria-selected={tab === 'subjects'} onclick={() => (tab = 'subjects')}>By subject</button>
 			<button role="tab" aria-selected={tab === 'requests'} onclick={() => (tab = 'requests')}>Requests ({requests.length})</button>
 			<button role="tab" aria-selected={tab === 'junk'} onclick={() => (tab = 'junk')}>Junk ({junk.length})</button>
+			{#if hasSuggestions}
+				<button role="tab" aria-selected={tab === 'suggested'} onclick={() => (tab = 'suggested')}>Suggested tasks ({suggested.length})</button>
+			{/if}
 			<button class="link" onclick={() => run(refresh)} disabled={busy}>Refresh</button>
 		</div>
 
@@ -283,6 +313,21 @@
 					</li>
 				{:else}
 					<li class="hint">No requests.</li>
+				{/each}
+			</ul>
+		{:else if tab === 'suggested'}
+			<p class="hint">Messages that look like a task. Nothing becomes a task until you make it.</p>
+			<ul class="list">
+				{#each suggested as it (it.id)}
+					<li>
+						<button class="row" onclick={() => openItem(it)} disabled={!it.person}>
+							<strong>{it.suggestion?.title}</strong>
+							<span class="meta"><span class="chip {it.channel}">{CHANNEL_LABEL[it.channel]}</span> {author(it)} · {when(it.sent_at)}{it.suggestion?.due ? ` · due ${dayLabel(it.suggestion?.due)}` : ''}{it.folder === 'requests' ? ' · in Requests' : ''}</span>
+							<span class="preview">{it.suggestion ? suggestionReason(it.suggestion) : ''}</span>
+						</button>
+					</li>
+				{:else}
+					<li class="hint">No suggested tasks.</li>
 				{/each}
 			</ul>
 		{:else}
@@ -358,6 +403,16 @@
 							</div>
 							{#if it.title && it.channel === 'mail'}<div class="title">{it.title}</div>{/if}
 							<p class:muted={it.kind !== 'message'}>{it.preview}</p>
+							{#if showsSuggestion(it, hasTasks) && it.suggestion}
+								<div class="suggestion" role="note" aria-label="Task suggestion">
+									<strong>This looks like a task: make it?</strong>
+									<span class="meta">{suggestionReason(it.suggestion)}{it.suggestion.due ? ` Due ${dayLabel(it.suggestion.due)}.` : ''}</span>
+									<span class="inline">
+										<button onclick={() => startTask(it, true)} disabled={busy}>Make</button>
+										<button class="link" onclick={() => dismiss(it)} disabled={busy}>Dismiss</button>
+									</span>
+								</div>
+							{/if}
 							{#if it.tasks.length}
 								<ul class="tasks" aria-label="Tasks">
 									{#each it.tasks as t (t.id)}
@@ -464,5 +519,6 @@
 	.tasks li.done { text-decoration: line-through; background: #e6e6e6; }
 	.tasks li.gone { font-style: italic; background: #f3f3f3; }
 	.task { display: grid; gap: 0.25rem; margin-top: 0.5rem; max-width: 30rem; }
+	.suggestion { display: grid; gap: 0.25rem; margin: 0.5rem 0; padding: 0.4rem 0.6rem; border-left: 4px solid #7a4bb0; background: #f6f1fb; border-radius: 4px; }
 	.task input { font: inherit; padding: 0.4rem; border: 1px solid #767676; border-radius: 4px; }
 </style>

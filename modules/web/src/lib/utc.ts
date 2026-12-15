@@ -30,6 +30,16 @@ export type Task = {
 	checked_at: string;
 };
 
+/** A task suggestion the server found on an incoming message: made into a task only when the person says so. */
+export type Suggestion = {
+	state: 'suggested' | 'made' | 'dismissed';
+	kind: 'request' | 'bill' | 'appointment';
+	title: string;
+	due: string | null;
+	reason: { kind: 'request' | 'bill' | 'appointment' | 'date' | 'time'; text: string }[];
+	task_id: string | null;
+};
+
 export type Item = {
 	id: string;
 	channel: Channel;
@@ -47,6 +57,7 @@ export type Item = {
 	tags: string[];
 	attachments: Attachment[];
 	tasks: Task[];
+	suggestion: Suggestion | null;
 	can_reply: boolean;
 };
 
@@ -70,7 +81,13 @@ export type SubjectThread = {
 	channels: Channel[];
 	last: Item | null;
 };
-export type UtcSpace = { name: string; kind: string; channels: { mail: boolean; chat: boolean }; tasks: boolean };
+export type UtcSpace = {
+	name: string;
+	kind: string;
+	channels: { mail: boolean; chat: boolean };
+	tasks: boolean;
+	suggestions: boolean;
+};
 
 export const CHANNEL_LABEL: Record<Channel, string> = {
 	mail: 'Mail',
@@ -141,6 +158,27 @@ export function taskLabel(t: Task, now: Date = new Date()): string {
 	return `${t.done ? 'Done' : 'To do'}: ${t.title}${due}`;
 }
 
+/** Why a message looks like a task, in words: 'It says “could you book” and “by Friday”.' */
+export function suggestionReason(s: Suggestion): string {
+	const words = s.reason.map((r) => `“${r.text}”`);
+	if (!words.length) return '';
+	const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+	return `It says ${list}.`;
+}
+
+/** A suggested due date (a day, `2026-12-18`) in words, read as that calendar day wherever the browser is. */
+export function dayLabel(day: string | null | undefined, now: Date = new Date()): string {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '');
+	if (!m) return '';
+	const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+	return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+/** Whether the suggestion bar shows on an item: an open suggestion, in a space with a task list. */
+export function showsSuggestion(item: Item, spaceHasTasks: boolean): boolean {
+	return spaceHasTasks && item.kind === 'message' && item.suggestion?.state === 'suggested';
+}
+
 /** The thread to open when the page was opened from a task's link back (`/?utc=<space>&item=<id>`). */
 export function linkedItem(search: string): { space: string; item: string } | null {
 	const params = new URLSearchParams(search);
@@ -195,6 +233,8 @@ export function utc(api: Api) {
 		item: (s: string, id: string) => api.get<Item>(`${base(s)}/items/${id}`),
 		makeTask: (s: string, item: string, task: { title?: string; due?: string; again?: boolean }) =>
 			api.post<{ task: Task; created: boolean }>(`${base(s)}/items/${item}/task`, task),
+		dismissSuggestion: (s: string, item: string) => api.post<Item>(`${base(s)}/items/${item}/suggestion/dismiss`),
+		suggestions: (s: string) => api.get<{ items: Item[]; on: boolean }>(`${base(s)}/suggestions`),
 		search: (s: string, q: string) => api.get<SearchResult>(`${base(s)}/search?q=${encodeURIComponent(q.trim())}`)
 	};
 }
