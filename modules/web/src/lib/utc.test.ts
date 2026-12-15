@@ -2,7 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { client } from './api';
 import { explain } from './messages';
 import { ApiError } from './api';
-import { attachmentStatus, author, guessKind, inOrder, newestFirst, replyRoute, searchable, size, utc, type Attachment, type Item } from './utc';
+import {
+	attachmentStatus,
+	author,
+	guessKind,
+	inOrder,
+	linkedItem,
+	newestFirst,
+	replyRoute,
+	searchable,
+	size,
+	taskLabel,
+	utc,
+	type Attachment,
+	type Item,
+	type Task
+} from './utc';
 
 function item(over: Partial<Item> = {}): Item {
 	return {
@@ -21,6 +36,7 @@ function item(over: Partial<Item> = {}): Item {
 		subjects: [],
 		tags: [],
 		attachments: [],
+		tasks: [],
 		can_reply: true,
 		...over
 	};
@@ -109,5 +125,41 @@ describe('UTC search and attachments', () => {
 		};
 		await utc(client(fake as typeof fetch)).search('home', ' train & tickets ');
 		expect(seen).toEqual(['/api/utc/home/search?q=train%20%26%20tickets']);
+	});
+});
+
+describe('UTC tasks from messages', () => {
+	const t: Task = { id: 41, title: 'Book the hall', due: null, done: false, gone: false,
+		link: 'https://tasks.example.test/tasks/41', checked_at: '2026-12-16T09:00:00+00:00' };
+
+	it('labels a task chip with its state and due date', () => {
+		const now = new Date('2026-12-16T10:00:00Z');
+		expect(taskLabel(t, now)).toBe('To do: Book the hall');
+		expect(taskLabel({ ...t, done: true }, now)).toBe('Done: Book the hall');
+		expect(taskLabel({ ...t, due: '2026-12-24T12:00:00+00:00' }, now)).toMatch(/^To do: Book the hall, due .*24/);
+		expect(taskLabel({ ...t, gone: true }, now)).toBe('Book the hall (no longer in your task list)');
+	});
+
+	it('reads the link back from a task', () => {
+		expect(linkedItem('?utc=home&item=0f8fad5b-d9cb-469f-a165-70867728950e')).toEqual({
+			space: 'home', item: '0f8fad5b-d9cb-469f-a165-70867728950e' });
+		expect(linkedItem('?utc=Home&item=x')).toBeNull();
+		expect(linkedItem('')).toBeNull();
+	});
+
+	it('asks for a task on the item, with the optional title and due date', async () => {
+		const seen: { url: string; method: string; body: unknown }[] = [];
+		const fake = async (url: RequestInfo | URL, init?: RequestInit) => {
+			seen.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
+			return new Response(JSON.stringify({ task: t, created: true }), { status: 200 });
+		};
+		const r = await utc(client(fake as typeof fetch)).makeTask('home', 'i1', { due: '2026-12-24' });
+		expect(r.created).toBe(true);
+		expect(seen).toEqual([{ url: '/api/utc/home/items/i1/task', method: 'POST', body: { due: '2026-12-24' } }]);
+	});
+
+	it('explains the task refusals in plain words', () => {
+		expect(explain(new ApiError('utc_tasks_unreachable', 502))).toMatch(/did not answer/);
+		expect(explain(new ApiError('utc_task_due_invalid', 400))).toMatch(/due date/);
 	});
 });

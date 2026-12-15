@@ -29,7 +29,12 @@ const API: Record<string, string> = {
 	utc_reply_not_possible: 'This item cannot be answered from here.',
 	utc_person_blocked: 'This person is blocked. Unblock them first.',
 	utc_source_unavailable: 'The reply could not be sent: the mail or chat server did not accept it. Try again later.',
-	utc_search_invalid: 'Type at least two letters or digits to search (at most 200 characters).'
+	utc_search_invalid: 'Type at least two letters or digits to search (at most 200 characters).',
+	utc_tasks_unavailable: 'This space has no task list set up yet.',
+	utc_tasks_unreachable: 'The task could not be made: the task list did not answer. Try again later.',
+	utc_task_not_possible: 'Only a message can become a task.',
+	utc_task_title_invalid: 'The task title must be one line of at most 250 characters.',
+	utc_task_due_invalid: 'Choose a due date between the years 2000 and 2100, or leave it empty.'
 };
 
 export function explain(error: unknown): string {

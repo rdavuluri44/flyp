@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Unified Threaded Communication: threads by contact and by subject, one thread with mail and chat together,
-	// Requests, Junk, the contact card, the reply box, search within the space and attachments as links.
+	// Requests, Junk, the contact card, the reply box, search within the space, attachments as links and tasks made
+	// from messages (into the space's own task list, Vikunja).
 	// Guide: docs/guides/unified-threaded-communication.md.
 	import { onMount } from 'svelte';
 	import type { Api } from './api';
@@ -12,10 +13,12 @@
 		author,
 		guessKind,
 		inOrder,
+		linkedItem,
 		newestFirst,
 		replyRoute,
 		searchable,
 		size,
+		taskLabel,
 		utc,
 		when,
 		type Card,
@@ -50,6 +53,11 @@
 	let newName = $state('');
 	let query = $state('');
 	let results: SearchResult | null = $state(null);
+	let taskFor: Item | null = $state(null);
+	let taskTitle = $state('');
+	let taskDue = $state('');
+	let taskNote = $state('');
+	const hasTasks = $derived(spaces.find((s) => s.name === space)?.tasks ?? false);
 
 	const runSearch = () =>
 		run(async () => {
@@ -82,8 +90,14 @@
 	onMount(() =>
 		run(async () => {
 			spaces = (await u.spaces()).spaces;
-			space = spaces[0]?.name ?? '';
+			const linked = linkedItem(window.location.search);
+			space = linked && spaces.some((s) => s.name === linked.space) ? linked.space : (spaces[0]?.name ?? '');
 			await refresh();
+			if (linked && linked.space === space) {
+				// Opened from a task's link back: show the message's thread.
+				const it = await u.item(space, linked.item);
+				if (it.person) await openPerson(it.person.id);
+			}
 		})
 	);
 
@@ -135,6 +149,16 @@
 			replyTo = null;
 			await reopen();
 		});
+	const startTask = (item: Item) => { taskFor = item; taskTitle = ''; taskDue = ''; taskNote = ''; replyTo = null; };
+	const makeTask = () =>
+		run(async () => {
+			if (!taskFor) return;
+			const again = taskFor.tasks.some((t) => !t.gone);
+			const r = await u.makeTask(space, taskFor.id, { title: taskTitle.trim() || undefined, due: taskDue || undefined, again });
+			taskNote = r.created ? `Task made: ${r.task.title}` : `This message already has the task “${r.task.title}”.`;
+			taskFor = null;
+			await reopen();
+		});
 	const link = (other: string) => run(async () => { if (open?.kind === 'person') { await u.link(space, open.card.id, other); await reopen(); } });
 	const unlink = (identity: string) => run(async () => { await u.unlink(space, identity); await reopen(); });
 	const addIdentity = () =>
@@ -150,6 +174,7 @@
 <section class="utc" aria-labelledby="utc-h">
 	<h2 id="utc-h">Messages</h2>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if taskNote}<p class="note" role="status">{taskNote}</p>{/if}
 	{#if spaces.length === 0}
 		<p class="hint">No space with mail or chat is set up for you yet.</p>
 	{:else}
@@ -333,6 +358,15 @@
 							</div>
 							{#if it.title && it.channel === 'mail'}<div class="title">{it.title}</div>{/if}
 							<p class:muted={it.kind !== 'message'}>{it.preview}</p>
+							{#if it.tasks.length}
+								<ul class="tasks" aria-label="Tasks">
+									{#each it.tasks as t (t.id)}
+										<li class:done={t.done} class:gone={t.gone}>
+											{#if t.link && !t.gone}<a href={t.link} target="_blank" rel="noopener noreferrer">{taskLabel(t)}</a>{:else}{taskLabel(t)}{/if}
+										</li>
+									{/each}
+								</ul>
+							{/if}
 							{#if it.attachments.length}
 								<ul class="files" aria-label="Attachments">
 									{#each it.attachments as a (a.id)}
@@ -353,7 +387,22 @@
 								<input aria-label="Subject" placeholder="Add to subject" bind:value={subjectFor[it.id]} list="utc-subjects" />
 								<button onclick={() => tagIntoSubject(it)} disabled={busy || !subjectFor[it.id]}>Add</button>
 								{#if it.can_reply}<button class="link" onclick={() => (replyTo = it)}>Reply</button>{/if}
+								{#if hasTasks && it.kind === 'message'}
+									<button class="link" onclick={() => startTask(it)}>{it.tasks.some((t) => !t.gone) ? 'Make another task' : 'Make a task'}</button>
+								{/if}
 							</span>
+							{#if taskFor?.id === it.id}
+								<form class="task" onsubmit={(e) => { e.preventDefault(); makeTask(); }}>
+									<label for="utc-task-title">Task title (leave empty to use {it.channel === 'mail' && it.title ? 'the subject' : 'the first line'})</label>
+									<input id="utc-task-title" bind:value={taskTitle} maxlength="250" />
+									<label for="utc-task-due">Due date (optional)</label>
+									<input id="utc-task-due" type="date" bind:value={taskDue} min="2000-01-01" max="2100-12-31" />
+									<span class="inline">
+										<button type="submit" disabled={busy}>Make task</button>
+										<button type="button" class="link" onclick={() => (taskFor = null)}>Cancel</button>
+									</span>
+								</form>
+							{/if}
 						</li>
 					{/each}
 				</ol>
@@ -409,4 +458,11 @@
 	.files li { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; }
 	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.error { color: #a40000; }
+	.note { color: #1d5e20; }
+	.tasks { list-style: none; padding: 0; margin: 0.25rem 0; display: flex; gap: 0.25rem; flex-wrap: wrap; }
+	.tasks li { font-size: 0.85rem; padding: 0 0.4rem; border-radius: 3px; background: #efe6f7; }
+	.tasks li.done { text-decoration: line-through; background: #e6e6e6; }
+	.tasks li.gone { font-style: italic; background: #f3f3f3; }
+	.task { display: grid; gap: 0.25rem; margin-top: 0.5rem; max-width: 30rem; }
+	.task input { font: inherit; padding: 0.4rem; border: 1px solid #767676; border-radius: 4px; }
 </style>

@@ -19,6 +19,17 @@ export type Attachment = {
 	reason: string;
 };
 
+/** A task made from an item, in the space's Vikunja; its title, due date and done state as last read from there. */
+export type Task = {
+	id: number;
+	title: string;
+	due: string | null;
+	done: boolean;
+	gone: boolean;
+	link: string;
+	checked_at: string;
+};
+
 export type Item = {
 	id: string;
 	channel: Channel;
@@ -35,6 +46,7 @@ export type Item = {
 	subjects: { id: string; name: string }[];
 	tags: string[];
 	attachments: Attachment[];
+	tasks: Task[];
 	can_reply: boolean;
 };
 
@@ -58,7 +70,7 @@ export type SubjectThread = {
 	channels: Channel[];
 	last: Item | null;
 };
-export type UtcSpace = { name: string; kind: string; channels: { mail: boolean; chat: boolean } };
+export type UtcSpace = { name: string; kind: string; channels: { mail: boolean; chat: boolean }; tasks: boolean };
 
 export const CHANNEL_LABEL: Record<Channel, string> = {
 	mail: 'Mail',
@@ -122,6 +134,22 @@ export function attachmentStatus(a: Attachment, folder = 'inbox'): string {
 	return 'could not be filed: open it in the original message';
 }
 
+/** A task chip in the thread, in words: "To do: Book the hall, due 24 Dec", "Done: …". */
+export function taskLabel(t: Task, now: Date = new Date()): string {
+	if (t.gone) return `${t.title} (no longer in your task list)`;
+	const due = t.due ? `, due ${when(t.due, now)}` : '';
+	return `${t.done ? 'Done' : 'To do'}: ${t.title}${due}`;
+}
+
+/** The thread to open when the page was opened from a task's link back (`/?utc=<space>&item=<id>`). */
+export function linkedItem(search: string): { space: string; item: string } | null {
+	const params = new URLSearchParams(search);
+	const space = params.get('utc') ?? '';
+	const item = params.get('item') ?? '';
+	if (!/^[a-z][a-z0-9]{1,19}$/.test(space) || !/^[0-9a-f-]{36}$/i.test(item)) return null;
+	return { space, item };
+}
+
 /** A search query the server accepts: 2 to 200 characters with at least one letter or digit. */
 export function searchable(query: string): boolean {
 	const q = query.trim();
@@ -164,6 +192,9 @@ export function utc(api: Api) {
 			api.del<Item>(`${base(s)}/items/${item}/subjects/${subject}`),
 		addTag: (s: string, item: string, tag: string) => api.post<Item>(`${base(s)}/items/${item}/tags`, { tag }),
 		reply: (s: string, item: string, text: string) => api.post<Item>(`${base(s)}/items/${item}/reply`, { text }),
+		item: (s: string, id: string) => api.get<Item>(`${base(s)}/items/${id}`),
+		makeTask: (s: string, item: string, task: { title?: string; due?: string; again?: boolean }) =>
+			api.post<{ task: Task; created: boolean }>(`${base(s)}/items/${item}/task`, task),
 		search: (s: string, q: string) => api.get<SearchResult>(`${base(s)}/search?q=${encodeURIComponent(q.trim())}`)
 	};
 }
