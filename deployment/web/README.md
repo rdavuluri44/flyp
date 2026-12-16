@@ -39,7 +39,10 @@ copied to the base folder on the machine, never committed) with `FLYP_TEST_DOMAI
    search within a space; a photo and a PDF by mail and a photo by chat filed into demo1's Nextcloud and Paperless,
    and nothing filed twice when the mail is taken in again; tasks made from the family mail and from demo2's chat
    message in demo1's Vikunja, once each, with the excerpt and link back, shown in the thread and shown done once
-   marked done in Vikunja, and the task refusals; one line per step; the Flyp API user `demo1` it makes is
+   marked done in Vikunja, and the task refusals; task suggestions; documents scanned straight into demo1's
+   Paperless (a bill letter with a correspondent and a tag, a page without a correspondent) in the right thread,
+   subject and Unsorted, searchable, with a suggestion, and the owners' group in Paperless seeing what the UTC filed
+   (a reader made for the check and removed after); one line per step; the Flyp API user `demo1` it makes is
    removed at the end; the test photos and documents stay in demo1's apps).
 4. Check from a computer that trusts the test system's certificate authority:
    `python modules/flyp-api/tests/remote_check.py https://app.<domain> --ca <ca file>` (software passkeys; leaves a
@@ -59,7 +62,9 @@ the encryption worker leaves its crypto store folder unused (keep it: it holds t
 tables and columns. An older image refuses to start on a database migrated past what it knows, so going back across
 `0003` (search text, full-text index, attachments table) is: with the newer image still in place,
 `docker exec flyp-api python -m alembic downgrade 0002` (drops those, keeps everything else), then start the older
-revision. A migration that changes data will say how to go back.
+revision. Going back across `0006` (documents from Paperless): first remove the document items (`DELETE FROM
+utc_items WHERE source = 'paperless'` in `flyp_api`; they are read again from Paperless later), then `alembic
+downgrade 0005`. The group "Flyp space owners" in each space's Paperless and its members can stay. A migration that changes data will say how to go back.
 
 ## Monitoring
 

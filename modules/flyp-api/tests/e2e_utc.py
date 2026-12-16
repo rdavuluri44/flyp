@@ -26,7 +26,13 @@ Synapse, it:
 9. task suggestions (fifth slice): a family mail with a request and a date, a bill mail and demo2's chat request each
    carry a suggestion with the right due date (read in India's time zone); an OTP-style chat message carries none;
    making a task from a suggestion makes it in Vikunja with the suggested title and due date and marks it made;
-   dismissing sticks, also after the mail is taken in again from the start.
+   dismissing sticks, also after the mail is taken in again from the start;
+10. documents and paper mail (sixth slice): the owners' group is in demo1's Paperless, the PDF filed from the mail is
+   shared with it and a reader in the group (made for the check, removed after) sees it; a bill letter scanned straight
+   into Paperless with the family card's name as correspondent and the subject's name as tag lands in family's thread,
+   in the subject, with a bill suggestion and its due date, found by a word of its scanned text, and a task is made
+   from it; a page without a correspondent waits in Unsorted until its person is set; documents read again from the
+   start give no second item and none for the PDF filed from the mail.
 
 The Flyp API user `demo1` made for the check is removed again at the end (the name stays free for the person's real
 passkey). Prints one line per step, never a secret or a message's content beyond the test texts; exits 1 on the
@@ -207,9 +213,11 @@ def png(tag: str) -> bytes:
             chunk(b'tEXt', b'Comment\x00' + tag.encode()) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
-def pdf(text: str) -> bytes:
-    """A small real one-page PDF with a line of text, different for every run."""
-    stream = f'BT /F1 18 Tf 72 720 Td ({text}) Tj ET'.encode()
+def pdf(text: str | list[str]) -> bytes:
+    """A small real one-page PDF with a line (or lines) of text, different for every run."""
+    lines = [text] if isinstance(text, str) else text
+    shown = ' T* '.join('(%s) Tj' % x.replace('\\', '').replace('(', '').replace(')', '') for x in lines)
+    stream = f'BT /F1 14 Tf 72 720 Td 20 TL {shown} ET'.encode()
     objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
                b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R '
                b'/Resources << /Font << /F1 5 0 R >> >> >>',
@@ -244,6 +252,44 @@ class SpaceApps:
         from urllib.parse import unquote
         import re
         return [unquote(h).rstrip('/').rsplit('/', 1)[-1] for h in re.findall(r'<d:href>([^<]+)</d:href>', r.text)][1:]
+
+    def paperless(self, method: str, path: str, **kw) -> httpx.Response:
+        return self.docs.request(method, f'http://flyp-space-{self.space}-paperless:8000{path}', **kw)
+
+    def named(self, kind: str, name: str) -> int:
+        """A correspondent or tag of this name (made once, with Paperless's own matching off)."""
+        r = self.paperless('GET', f'/api/{kind}/', params={'name__iexact': name})
+        r.raise_for_status()
+        if r.json()['results']:
+            return r.json()['results'][0]['id']
+        r = self.paperless('POST', f'/api/{kind}/', json={'name': name, 'matching_algorithm': 0})
+        r.raise_for_status()
+        return r.json()['id']
+
+    def scan(self, name: str, data: bytes, title: str, correspondent: int | None = None,
+             tags: tuple[int, ...] = ()) -> int:
+        """Hand a document to Paperless as a scanned letter would come in (not through the UTC); its id once taken in."""
+        fields = [('title', title)] + ([('correspondent', str(correspondent))] if correspondent else []) + [
+            ('tags', str(t)) for t in tags]
+        r = self.paperless('POST', '/api/documents/post_document/', files={'document': (name, data, 'application/pdf')},
+                           data=fields)
+        r.raise_for_status()
+        task = r.json()
+
+        def done():
+            rows = self.paperless('GET', '/api/tasks/', params={'task_id': task}).json()
+            rows = rows if isinstance(rows, list) else rows.get('results') or []
+            if not rows:
+                return None
+            row = rows[0]
+            status = str(row.get('status') or '').upper()
+            ids = row.get('related_document_ids') or []
+            found = row.get('related_document') or (ids[0] if ids else None) or (
+                row.get('result_data') or {}).get('document_id')
+            if status == 'FAILURE':
+                step(f'Paperless took the scanned letter in (it refused: {str(row.get("result"))[:80]})', False)
+            return int(found) if status == 'SUCCESS' and found else None
+        return wait_for('Paperless took the scanned letter in', done, 240)
 
     def documents_with(self, data: bytes) -> int:
         r = self.docs.get(f'http://flyp-space-{self.space}-paperless:8000/api/documents/',
@@ -663,6 +709,88 @@ def main() -> None:
         it = wait_for("demo2's chat photo is filed", chat_filed)
         step("demo2's chat photo is filed in demo1's Nextcloud, linked from the chat item",
              it['attachments'][0]['target'] == 'nextcloud' and it['attachments'][0]['link'].startswith('https://'))
+
+        # --- documents and paper mail (sixth slice)
+        r = apps.paperless('GET', '/api/groups/', params={'name__iexact': 'Flyp space owners'})
+        groups = r.json()['results'] if r.status_code == 200 else []
+        step("the owners' group \"Flyp space owners\" is in demo1's Paperless, with document permissions only",
+             len(groups) == 1 and 'view_document' in groups[0]['permissions']
+             and not any(p.endswith('_user') or p.endswith('_group') for p in groups[0]['permissions']))
+        group = groups[0]['id']
+        filed_id = int(kinds['document']['link'].rstrip('/').split('/')[-2])
+        doc = apps.paperless('GET', f'/api/documents/{filed_id}/', params={'full_perms': 'true'}).json()
+        step('the PDF the UTC filed has no owner and is shared (view, change) with the owners\' group',
+             doc['owner'] is None and group in doc['permissions']['view']['groups']
+             and group in doc['permissions']['change']['groups'])
+        owner = apps.paperless('GET', '/api/users/', params={'username__iexact': 'demo1'}).json()['results']
+        if owner:
+            step("demo1's own Paperless account is in the owners' group", group in owner[0]['groups'])
+        else:
+            step("demo1 has not signed in to Paperless yet (no account): the group waits for it", True)
+        # A reader in the group, for this check only (never an owner's name), sees the filed document.
+        reader, reader_secret = f'flyp-e2e-reader-{TAG}', uuid.uuid4().hex + uuid.uuid4().hex
+        r = apps.paperless('POST', '/api/users/', json={'username': reader, 'password': reader_secret,
+                                                         'groups': [group]})
+        reader_id = r.json().get('id') if r.status_code in (200, 201) else None
+        try:
+            as_reader = httpx.Client(auth=(reader, reader_secret), timeout=30, headers=apps.docs.headers)
+            seen = as_reader.get(f'http://flyp-space-demo1-paperless:8000/api/documents/{filed_id}/')
+            step(f'a reader in the owners\' group sees the filed PDF in Paperless (status {seen.status_code})',
+                 reader_id is not None and seen.status_code == 200 and seen.json()['id'] == filed_id)
+        finally:
+            if reader_id is not None:
+                apps.paperless('DELETE', f'/api/users/{reader_id}/')
+        family_card = browser.get(f'utc/demo1/people/{family_person}')
+        due_letter = dt.datetime.now(ist).date() + dt.timedelta(days=12)
+        letter = pdf(['ELECTRICITY BOARD', f'Meter number M{TAG}', 'Electricity bill for this month',
+                      'Amount due: Rs 1,234.00', f'Please pay by {due_letter:%d/%m/%Y} to avoid a late fee.'])
+        stray = pdf([f'A page without a sender S{TAG}', 'Nothing to do here.'])
+        correspondent = apps.named('correspondents', family_card['name'])
+        tag = apps.named('tags', f'Trip {TAG}')
+        letter_id = apps.scan(f'letter-{TAG}.pdf', letter, f'Electricity bill {TAG}', correspondent, (tag,))
+        stray_id = apps.scan(f'stray-{TAG}.pdf', stray, f'Stray page {TAG}')
+        step(f'a bill letter (correspondent {family_card["name"]!r}, tag "Trip {TAG}") and a page without a '
+             f'correspondent scanned into demo1\'s Paperless (documents {letter_id} and {stray_id})', True)
+
+        def document_item():
+            items = browser.get(f'utc/demo1/people/{family_person}/items')['items']
+            return next((i for i in items if (i.get('document') or {}).get('id') == letter_id), None)
+        it = wait_for("the letter is in family's thread in demo1", document_item, 360)
+        step("the letter is in the thread of its correspondent's card (family), as a document with a link to Paperless",
+             it['channel'] == 'document' and it['kind'] == 'document' and it['folder'] == 'inbox'
+             and it['document']['link'] == f'https://docs-demo1.{DOMAIN}/documents/{letter_id}/details'
+             and it['can_reply'] is False)
+        sug = it['suggestion'] or {}
+        step(f"the letter carries a bill suggestion due {due_letter} ({sug.get('due')}), titled by its title",
+             sug.get('state') == 'suggested' and sug.get('kind') == 'bill' and sug.get('due') == due_letter.isoformat()
+             and sug.get('title') == f'Electricity bill {TAG}')
+        step(f'the letter joined the subject "Trip {TAG}" by its Paperless tag',
+             any(x['name'] == f'Trip {TAG}' for x in it['subjects']))
+        found = browser.c.get('/api/utc/demo1/search', params={'q': f'M{TAG}'}).json().get('items', [])
+        step("search finds the letter by a word only in its scanned text", [x['id'] for x in found] == [it['id']])
+        unsorted = wait_for('the page without a correspondent is in Unsorted', lambda: next(
+            (i for i in browser.get('utc/demo1/documents/unsorted')['items']
+             if (i.get('document') or {}).get('id') == stray_id), None))
+        step('the page without a correspondent waits in Unsorted', unsorted['person'] is None)
+        r = browser.post(f"utc/demo1/items/{unsorted['id']}/person", {'person_id': family_person})
+        step('setting the person on the page moves it to that thread', r.status_code == 200
+             and r.json()['folder'] == 'inbox' and r.json()['person']['id'] == family_person)
+        r = browser.post(f"utc/demo1/items/{fam['last']['id']}/person", {'person_id': family_person})
+        step('setting a person on a mail is refused (utc_person_not_possible)',
+             r.status_code == 409 and r.json()['error'] == 'utc_person_not_possible')
+        r = browser.post(f"utc/demo1/items/{it['id']}/task", {'title': '', 'due': sug.get('due')})
+        step('Make on the letter\'s suggestion makes the task in demo1\'s Vikunja',
+             r.status_code == 200 and r.json()['task']['title'] == f'Electricity bill {TAG}')
+        from flyp_api.models import UtcDocument
+        db(lambda: delete(UtcCursor).where(UtcCursor.space == 'demo1', UtcCursor.source == 'paperless'))
+        time.sleep(150)  # at least one full document round from the start
+        rows = db(lambda: select(UtcDocument.document_id).where(UtcDocument.space == 'demo1', UtcDocument.document_id
+                                                                .in_([letter_id, stray_id, filed_id])))
+        again = browser.get(f'utc/demo1/people/{family_person}/items')['items']
+        step(f'documents read again from the start: one item each, none for the PDF filed from the mail '
+             f'({sorted(d for (d,) in rows)})', sorted(d for (d,) in rows) == sorted([letter_id, stray_id])
+             and sum(1 for i in again if (i.get('document') or {}).get('id') in (letter_id, stray_id)) == 2
+             and next(i for i in again if i['id'] == it['id'])['suggestion']['state'] == 'made')
 
         step('mail demo1 -> family sent through the front', demo1.send(family.address, f'Groceries {TAG}', 'Milk'))
         wait_for('mail arrived in family', lambda: family.has(f'Groceries {TAG}', demo1.address))
