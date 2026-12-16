@@ -43,7 +43,9 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
      keeps; at the person's first sign-in through authentik, Nextcloud's sign-in app adopts the account of the same
      name. It issues an app password "Flyp UTC" once (`files-token`, replaced only when Nextcloud refuses it);
    - for documents, copies the space's Paperless administrator secret (made by the apps part) for the API's
-     container user;
+     container user. With it, the worker itself (not `utc_access.py`) makes the group "Flyp space owners" in the
+     space's Paperless and puts each owner's Paperless account in it once that account exists (see "Documents and
+     paper mail");
    - for tasks, in the space's Vikunja: the UTC's own account `flyp-utc`, made once with Vikunja's command line
      (`vikunja user create`) with a random password nobody keeps (password sign-in is off in Vikunja here, so nobody
      can sign in as it); its API token "Flyp UTC" (`tasks-token`), written into Vikunja's token table the way Vikunja
@@ -60,7 +62,9 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
    shared by the API and the encryption worker, and the crypto store folder (`utc-crypto`, mode 700).
 2. Check that `flyp-utc` runs and its log shows `utc_worker_started` and `utc_taken_in` lines, and that
    `flyp-utc-crypto` is healthy and logs `utc_crypto_syncing` for each space (`store: new` the first time, `restored`
-   after). Once a known person sends an attachment, `flyp-utc` logs `utc_attachments_filed`.
+   after). Once a known person sends an attachment, `flyp-utc` logs `utc_attachments_filed`. Within
+   `utc_documents_poll_seconds` it reads each space's Paperless (`utc_taken_in` with source `paperless` when documents
+   came in) and logs `utc_documents_owner_waiting` (count) for owners who have not signed in to that Paperless yet.
 3. For the end-to-end check: deploy with `FLYP_UTC_TEST_PEOPLE=demo2` (a chat token for the test person) and run
    `sudo deployment/web/e2e-utc.sh`.
 4. A new space later: run `deploy.sh` again (or `utc_access.py` and restart `flyp-api` and `flyp-utc`).
@@ -241,6 +245,60 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 11. **Switching off:** for the whole server with `utc_suggest_tasks` = 0; for one space with `suggest_tasks: false` in
     its `space.json` (then `deploy.sh`). Switched off, no new suggestions are made and none are shown.
 
+### Documents and paper mail (sixth slice)
+
+1. **What comes in:** every document in the space's Paperless-ngx: scanned paper mail, uploads, documents Paperless
+   fetched itself. Each becomes an item of channel `document` (source `paperless`): its title, Paperless's text (OCR)
+   for search and the task suggestions, the day it was added (its place in the thread), and the document's facts
+   (Paperless's date of the document, correspondent, document type, tags, file name) with a link to the document in
+   the space's Paperless. The UTC keeps no file. A document cannot be answered.
+2. **Not twice:** a document the UTC filed itself from a mail or chat attachment stays an attachment of its message
+   and is never a second item (when the document round sees it before the filing finishes, the item made for it is
+   removed once the filing finishes).
+3. **To whom:** by the document's **correspondent** in Paperless. The first time a correspondent is seen it is tied to
+   the one card with the same name (letters and digits compared, as for "may be the same person": "Electricity Board"
+   matches "electricity board"), or whose mail address is the correspondent's name. With no such card, or with more
+   than one, the correspondent gets a card of its own, named after it, already known (it is the space's own archive,
+   not an unknown sender); "may be the same person" then offers the merge. The tie is an identity of kind
+   `correspondent` on the card: linking it to another card (`/link` with its `identity_id`) moves all that
+   correspondent's documents there, now and later. A correspondent renamed or changed in Paperless moves the document
+   at the next round. Paperless's own automatic matching of correspondents is what learns new letters; the UTC follows
+   what Paperless decides.
+4. **Unsorted:** a document without a correspondent waits in **Unsorted** (folder `unsorted`; `GET
+   <space>/documents/unsorted`). The person sets who it is from (`POST <space>/items/<id>/person` with `{person_id}`):
+   only that document moves (an identity of kind `document`), the person's state is not changed, and a correspondent
+   set later in Paperless does not move it again (the hand choice wins). Or the person files it into a subject
+   (`POST <space>/items/<id>/subjects`), as any item.
+5. **Into subjects:** a document joins a subject when one of its Paperless tags (not an inbox tag) or its document
+   type has the same name as an existing subject (compared as in 3). Subjects are never made from tags; a subject the
+   person removes by hand is added again only if Paperless's tags change.
+6. **Family spaces:** only documents every owner may see in Paperless come in: those with no owner, those owned by
+   the administrator account the UTC uses, and those shared with the owners' group (or with every owner). A document
+   one owner keeps to themselves stays private and is not shown in the family's threads; once it is shared with the
+   group it comes in, and it leaves again when made private.
+7. **Search** finds documents by title, correspondent and Paperless's text, cut like a message's text at
+   `utc_search_text_chars`; Unsorted documents are searched too.
+8. **Task suggestions** read the document's title (as a mail's subject) and text with the fifth slice's rules: a bill
+   letter with its due date gets a suggestion; **Make** makes the task (its default title is the document's title,
+   its description names it a document and links back). Only documents added in the last `utc_first_import_days`
+   days are read for suggestions, so an old archive brings no stale bills; each document is decided once.
+9. **How often:** every `utc_documents_poll_seconds` the worker asks Paperless for the documents modified since the
+   last round (`modified__gte`, ordered by modified; Paperless 3.6) and then for the list of document ids, so a
+   document deleted in Paperless leaves its thread. Polling was chosen over Paperless's workflow webhook: the webhook
+   needs a workflow made in every space's Paperless, a call into the API the proxy would have to route or a second
+   secret, and a poll is still needed for deletions and for rounds missed while the API was down.
+10. **The owners' access to their Paperless:** people who sign in to a space's Paperless through authentik get an
+    account at their first sign-in, named after their authentik username, without permissions. Each round the worker
+    makes (once) the group **Flyp space owners** in the space's Paperless, with the permissions to use documents (view,
+    add, change and delete documents, tags, correspondents, document types, storage paths, saved views, notes, share
+    links, custom fields, their own interface settings; view Paperless's tasks), nothing about accounts, mail
+    fetching or the application's configuration; and puts each owner's account in it once the account exists. The
+    documents the UTC files are shared (view, change) with the group and have no owner; documents filed before this
+    slice are shared the same way once when the worker starts. Accounts are **not made ahead** of the first sign-in:
+    Paperless's sign-in (django-allauth) does not adopt an existing account of the same name (it would make a second
+    one with another name), so the worker waits for the account and adds it to the group at the next round (at most
+    `utc_documents_poll_seconds` after the first sign-in; until then the owner sees no documents in Paperless).
+
 ### Replies go back the way the item came
 
 1. **Reply** on an item opens the reply box, which says how it will travel ("by mail to …", "in the same WhatsApp
@@ -304,7 +362,7 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | Only known senders' attachments are fetched and filed; Junk and blocked never | design, 14 December 2026 ("attachments from unknown senders are not processed until the sender is accepted") |
 | Inline layout images (with a Content-ID) are not attachments | UTC helper, 15 December 2026 (P9): logos and signatures would fill the photos |
 | A person's space files into the owner's own Nextcloud account (made ahead of the first sign-in if needed); a family space into its own account, shared with its owners | UTC helper, 15 December 2026 (P9): photos belong in the person's own timeline; the family's in the family's, seen by both |
-| Paperless documents filed by the UTC have no owner (they belong to the space) | UTC helper, 15 December 2026 (P9): only the space's owners can sign in to its Paperless; the administrator account is only the hand that uploads |
+| Paperless documents filed by the UTC have no owner (they belong to the space); since 16 December 2026 they are also shared with the owners' group | UTC helper, 15 December 2026 (P9): only the space's owners can sign in to its Paperless; the administrator account is only the hand that uploads |
 | Any mail or chat message can become a task in the space's own Vikunja, linked both ways; the index keeps the link and the task's last known state | P9 fourth slice brief, 16 December 2026; design ("tasks from messages") |
 | The UTC has its own Vikunja account (`flyp-utc`, made with Vikunja's command line, no usable password) and an API token written into Vikunja's token table | the person running P9, 16 December 2026 (review queue 39 and 40): Vikunja here signs people in through authentik only and issues tokens only to a signed-in person; neither owner's own account can stand for a family space |
 | The token may only read and make projects, share a project, look a user up, make and read tasks; it expires after five years and is replaced when refused | UTC helper, 16 December 2026 (P9): least privilege for what the UTC does; a short life would only add an outage when nobody runs `utc_access.py` in time |
@@ -324,6 +382,14 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | Suggestions are made also for items in Junk and Requests, and shown in threads and Requests only | UTC helper, 16 December 2026 (P9): on the test system all mail is judged spam; "Not junk" should bring the suggestion with it |
 | Each item is decided once; a task made from the item marks its suggestion made; a dismissed one stays dismissed | P9 fifth slice brief ("dismissed suggestions stay dismissed"); marking made on any task: UTC helper, 16 December 2026 |
 | Items taken in before the fifth slice are not read again for suggestions | UTC helper, 16 December 2026 (P9): reading them again needs their full text, which the index does not keep in lines; mail taken in again fills them in |
+| Every document in the space's Paperless is an item, except those the UTC filed from a message (they stay attachments) | P9 sixth slice brief, 16 December 2026; design guide ("paper mail processed by Paperless goes into the threads") |
+| A document goes to the card of its Paperless correspondent: the one card of the same name or mail address, else a card of its own (known); without a correspondent, Unsorted | the person running P9, 16 December 2026 (review queue): contact-centric threads; never guess between two cards; Paperless's own matching learns correspondents |
+| A person set by hand on a document wins over a correspondent set later | the person running P9, 16 December 2026: the person's choice is not undone by a machine |
+| Tags and document types file documents only into existing subjects of the same name | the person running P9, 16 December 2026: tags are many and Paperless makes some itself; subjects stay the person's own |
+| In a family space only documents every owner may see in Paperless come in | the person running P9, 16 December 2026: a document one owner keeps private must not appear in the family's threads |
+| Documents are polled (modified since the last round, then the list of ids), not pushed by Paperless's webhook | the person running P9, 16 December 2026: no new route or secret; deletions need a list anyway |
+| Task suggestions read only documents added in the last `utc_first_import_days` days | the person running P9, 16 December 2026: an old archive must not bring stale bills |
+| The owners get Paperless permissions through the group "Flyp space owners" (documents only), joined once their account exists; UTC-filed documents are shared with the group; no accounts made ahead | the person running P9, 16 December 2026 (replaces review queue 37's open question): Paperless's sign-in does not adopt an existing account of the same name |
 
 ## In the code
 
@@ -340,8 +406,9 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 | Attachments | `flyp_api/utc/attachments.py` (`mail_attachments`, `chat_attachment`, `classify`, `decrypt_media`, `Nextcloud`, `Paperless`, `Filer`, `file_once`), table `UtcAttachment`; the loop `attachments_loop` in `worker.py`; access made by `deployment/web/utc_access.py` |
 | Tasks from messages | `flyp_api/utc/tasks.py` (`Vikunja`: `project`, `share`, `create`, `task`; `default_title`, `clean_title`, `parse_due`, `description`, `link_back`, `refresh`), table `UtcItemTask` (migration `0004_utc_item_tasks.py`), calls `make_task` and `get_item` in `routes.py`; access made by `deployment/web/utc_access.py` (`ensure_vikunja_account`, `issue_tasks_token`, `ensure_tasks_token`, `ensure_tasks_project`) |
 | Task suggestions | `flyp_api/utc/suggest.py` (`Language` and `ENGLISH`: the words; `own_text` and `mail_plain`: quotes and signatures cut; `find_dates`, `relative_day`, `find_time`; `detect`: the decision; `consider`: once per item at intake; `options`: settings and the space's switch and zone), called from `take_mail` and `take_chat` in `index.py`; table `UtcItemSuggestion` (migration `0005_utc_item_suggestions.py`); calls `dismiss_suggestion`, `open_suggestions` and `mark_made` (in `make_task`) in `routes.py`; `spaces.py` (`suggest_tasks`, `time_zone`) |
+| Documents and paper mail | `flyp_api/utc/documents.py` (`documents_once`: one round; `owner_access`: the owners' group and its members; `take_document`, `correspondent_identity`, `same_name`, `into_subjects`, `visible_to_all_owners`, `forget_missing`, `set_person`, `document_out`), table `UtcDocument` (migration `0006_utc_documents.py`); Paperless reading and permissions in `attachments.py` (`Paperless.pages`, `names`, `document_ids`, `user_id`, `ensure_group`, `add_to_group`, `grant`, `unowned`; `owners_group`, `drop_document_item`); the loop `documents_loop` in `worker.py`; calls `unsorted_documents` and `set_document_person` in `routes.py` |
 | Web screens | `modules/web/src/lib/Utc.svelte` (search box and results, attachment links, "Make a task" and the task chips, opening a thread from a task's link back, the suggestion bar and the "Suggested tasks" tab), `modules/web/src/lib/utc.ts` (`search`, `searchable`, `attachmentStatus`, `makeTask`, `taskLabel`, `linkedItem`, `suggestionReason`, `showsSuggestion`, `dayLabel`, `dismissSuggestion`, `suggestions`) |
-| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `test_utc_tasks.py`, `test_utc_suggest.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
+| Tests | `modules/flyp-api/tests/test_utc.py` (with `utc_fakes.py`), `test_utc_intake.py`, `test_utc_search.py`, `test_utc_attachments.py`, `test_utc_tasks.py`, `test_utc_suggest.py`, `test_utc_documents.py`, `modules/utc-matrix-crypto/test/`, `modules/web/src/lib/utc.test.ts`, end to end `modules/flyp-api/tests/e2e_utc.py` with demo2's encrypting client `modules/utc-matrix-crypto/e2e/person.mjs` |
 
 **Calls** (all under `/api/utc`, signed in; `<space>` is one of the user's spaces): `GET spaces`;
 `GET <space>/threads/contacts`, `/threads/subjects`, `/requests`, `/junk`, `/subjects`, `/counts`;
@@ -353,13 +420,19 @@ Matrix Authentication Service, the bridges) and the Flyp API run:
 `GET <space>/search?q=<words>` (answer `{query, items, people, subjects}`; items carry their `attachments`);
 `GET <space>/items/<id>` (one item, its tasks read again); `POST <space>/items/<id>/task` (`{title?, due?, again?}`;
 answer `{task, created}`; marks the item's suggestion made); `POST <space>/items/<id>/suggestion/dismiss` (answer: the
-item); `GET <space>/suggestions` (answer `{items, on}`: open suggestions, newest first). `GET spaces` says per space
+item); `GET <space>/suggestions` (answer `{items, on}`: open suggestions, newest first);
+`GET <space>/documents/unsorted` (answer `{items}`: documents without a person, newest first);
+`POST <space>/items/<id>/person` (`{person_id}`; a document only; answer: the item). `GET spaces` says per space
 whether it has `tasks` and `suggestions`. Every item in every answer carries
 `attachments`: `{id, name, media_type, size, kind (photo, document, file), state (waiting, processing, filed, skipped,
 failed), target (nextcloud, paperless), link, reason}` and `tasks`: `{id, title, due, done, gone, link, checked_at}`
 (the last known state; the thread calls read it again from Vikunja), and `suggestion`: `{state (suggested, made,
 dismissed), kind (request, bill, appointment), title, due (a day, `2026-12-18`, or null), reason: [{kind (request,
-bill, appointment, date, time), text}], task_id}` or null (none, switched off, or the item is in Junk or blocked).
+bill, appointment, date, time), text}], task_id}` or null (none, switched off, or the item is in Junk or blocked),
+and `document`: `{id (Paperless's), link, file_name, media_type, date (the document's date or null), correspondent,
+document_type, tags, by_hand}` for a document item, else null. A document item has `channel` and `kind` `document`,
+`source` `paperless`, `can_reply` false, and its `folder` is `unsorted` until it has a person. `GET <space>/counts`
+counts `unsorted` too.
 
 **Internal calls** (internal network only; the proxy does not route `/internal`, a request carrying
 `X-Forwarded-For` is refused, and both sides check the internal secret `utc-internal` in constant time):
@@ -383,11 +456,12 @@ space's state).
 | `utc_search_invalid` | 400 | A search of fewer than 2 or more than 200 characters, or with no letter or digit |
 | `utc_source_unavailable` | 502 | The mail server, Matrix or the encryption worker refused or did not answer; nothing was sent |
 | `utc_tasks_unavailable` | 409 | Making a task in a space without a task list (no Vikunja in `spaces.json`) |
-| `utc_task_not_possible` | 409 | Making a task from a chat invitation or an unreadable encrypted message |
+| `utc_task_not_possible` | 409 | Making a task from a chat invitation or an unreadable encrypted message (a message or a document can) |
 | `utc_task_title_invalid` | 400 | A typed task title that is blank or longer than 250 characters |
 | `utc_task_due_invalid` | 400 | A due date that is not a date (`2026-12-24`) or a date and time with its offset, or lies outside 2000 to 2100 |
 | `utc_suggestion_not_found` | 404 | Dismissing a suggestion on an item that has none |
 | `utc_suggestion_made` | 409 | Dismissing a suggestion a task was already made from |
+| `utc_person_not_possible` | 409 | Setting a person on an item that is not a document (messages belong to their sender) |
 | `utc_tasks_unreachable` | 502 | The space's Vikunja did not answer, refused the UTC's token or refused the task; nothing was recorded |
 | `utc_intake_refused` | 401 | Intake: no or wrong internal secret, or the request came through the proxy |
 | `utc_intake_invalid` | 400 | Intake: the body is not JSON of the right shape, or larger than 8 MB |
@@ -422,6 +496,7 @@ screen exists; a value out of range stops the service at start):
 | `utc_task_cache_seconds` | 60 | 0 to 3600 seconds (0: read from Vikunja every time a thread opens) | the server's admin |
 | `utc_suggest_tasks` | 1 | 0 to 1 (1: task suggestions on, 0: off for every space) | the server's admin |
 | `utc_suggest_days_ahead` | 365 | 7 to 1095 days (a date further ahead gives no suggested due date) | the server's admin |
+| `utc_documents_poll_seconds` | 120 | 30 to 3600 seconds (how often each space's Paperless is read for documents and the owners' accounts are given access) | the server's admin |
 
 Per space, in `spaces.json` (from the space's `space.json`, checked at start): `suggest_tasks` (true or false, default
 true; the space's admin, later in the admin screen) and `time_zone` (an IANA name, default `Asia/Kolkata`).
@@ -435,7 +510,9 @@ rules: a value out of range stops it at start); it also reads `utc_chat_wait_sec
 `utc_attachment_failed` (space, kind, code, count of tries), `utc_share_failed` (code),
 `utc_document_owner_kept` (space, code: Paperless filed the document but kept the uploading account as its owner),
 `utc_task_made` (user, space, source), `utc_task_failed` (space, code), `utc_task_read_failed` (space, code),
-`utc_task_gone` (space), `utc_suggestion_dismissed` (user, space), `utc_task_project_made`, `utc_task_project_shared` (count), `utc_task_share_failed` (space,
+`utc_task_gone` (space), `utc_documents_owner_added` (space), `utc_documents_owner_waiting` (space, count),
+`utc_documents_access_failed` (space, code), `utc_document_share_failed` (space, code), `utc_document_person_set`
+(user, space), `utc_suggestion_dismissed` (user, space), `utc_task_project_made`, `utc_task_project_shared` (count), `utc_task_share_failed` (space,
 code); `flyp-utc-crypto`: `utc_crypto_started`,
 `utc_crypto_syncing` (space, store new or restored), `utc_handed_on` (space, count), `utc_intake_failed` (code),
 `utc_crypto_sent`, `utc_join_failed`, `utc_source_failed`, `utc_crypto_store_failed`. Never a sender, subject or text;
@@ -498,6 +575,18 @@ logged either.
   edit keeps the original's suggestion.
 - **The suggested title and the words that matched are kept in the index** (like the preview), not yet inside the
   locked space; they are never logged.
+- **Documents (sixth slice): no screens yet.** The API carries document items, Unsorted and "set the person"; the
+  web client shows them as plain items until the screens are agreed with the owner (rule of 15 December 2026, "what a
+  person sees is agreed with the owner before it is built").
+- **An owner sees the space's documents in Paperless only after their first sign-in there** and the next document
+  round (at most `utc_documents_poll_seconds`): the account is not made ahead. Removing an owner from a space does not
+  take them out of the group (a later item, with the rest of space membership changes).
+- **A document's text for search is Paperless's text** (OCR); a scan Paperless could not read is found by its title
+  and correspondent only. Paperless's text is read again only when the document changes in Paperless.
+- **Documents still being taken in by Paperless** (its consume tasks) are not shown; they appear once Paperless has
+  made the document.
+- **A correspondent tied to the wrong card** is moved by linking its `correspondent` identity to the right card; a
+  card made for a correspondent stays when its documents move away (it can be merged or left).
 
 ## SOPs and related guides
 

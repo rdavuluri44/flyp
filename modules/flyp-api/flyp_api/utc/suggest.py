@@ -467,11 +467,12 @@ async def consider(s: AsyncSession, item: UtcItem, text: str, opts: Options | No
                    notice: bool = False) -> UtcItemSuggestion | None:
     """Keep a suggestion on a newly read incoming message when it looks like a task. An item is decided once: one that
     already has a suggestion (suggested, made or dismissed) is left as it is."""
-    if opts is None or not opts.on or item.direction != 'in' or item.kind != 'message':
+    if opts is None or not opts.on or item.direction != 'in' or item.kind not in ('message', 'document'):
         return None
     if await s.get(UtcItemSuggestion, item.id) is not None:
         return None
-    found = detect(text, item.title if item.channel == 'mail' else '', item.sent_at, opts.tz, opts.days_ahead,
+    subject = item.title if item.channel in ('mail', 'document') else ''  # a document's title reads like a subject
+    found = detect(text, subject, item.sent_at, opts.tz, opts.days_ahead,
                    sender=sender, notice=notice)
     if found is None:
         return None

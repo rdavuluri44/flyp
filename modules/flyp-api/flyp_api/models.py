@@ -110,6 +110,7 @@ FOLDER_INBOX = 'inbox'
 FOLDER_REQUESTS = 'requests'
 FOLDER_JUNK = 'junk'
 FOLDER_BLOCKED = 'blocked'
+FOLDER_UNSORTED = 'unsorted'  # a document from Paperless not yet tied to a person (no correspondent)
 
 
 class UtcPerson(Base):
@@ -292,3 +293,27 @@ class UtcItemSuggestion(Base):
     decided_by: Mapped[str] = mapped_column(String(64), default='')
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UtcDocument(Base):
+    """A document in the space's Paperless-ngx shown as an item (`utc_items.source` = 'paperless', `source_id` = the
+    document's id): scanned paper mail, uploads, anything the space keeps there except what the UTC filed itself from
+    a message (that stays an attachment of its message). The document lives in Paperless; this row keeps its link and
+    the Paperless facts the item is sorted by, as last read (`modified`)."""
+    __tablename__ = 'utc_documents'
+    __table_args__ = (UniqueConstraint('space', 'document_id', name='uq_utc_documents_document'),)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('utc_items.id', ondelete='CASCADE'), primary_key=True)
+    space: Mapped[str] = mapped_column(String(32))
+    document_id: Mapped[int] = mapped_column(Integer)                  # Paperless's document id
+    link: Mapped[str] = mapped_column(Text, default='')               # the document in Paperless's web app
+    file_name: Mapped[str] = mapped_column(String(255), default='')
+    media_type: Mapped[str] = mapped_column(String(128), default='')
+    document_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)  # Paperless's "created" (the letter's date)
+    correspondent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    correspondent: Mapped[str] = mapped_column(String(128), default='')
+    document_type: Mapped[str] = mapped_column(String(128), default='')
+    paperless_tags: Mapped[str] = mapped_column(Text, default='[]')   # JSON list of tag names
+    modified: Mapped[str] = mapped_column(String(64), default='')     # Paperless's "modified", as it wrote it
+    # The person was chosen by hand (a "document" identity): a correspondent set later does not move it.
+    by_hand: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -5,6 +5,41 @@ Newest first. Each entry: **decision**, **why**, and where it lives.
 
 ## 2026-12-16
 
+### UTC documents and paper mail into threads; the space's owners see their Paperless documents (P9)
+
+- **Asked (16 December 2026, P9 sixth slice, server side only):** (a) the space's owners can see the documents the UTC
+  files into the space's Paperless; (b) paper mail and other documents in Paperless come into the threads. Decided by
+  the person running P9 for the owner ("don't wait on me"); each choice is in the owner's review queue. Screens are
+  not built: what a person sees is agreed with the owner first (rule of 15 December 2026); a draft table of screen
+  texts is in the owner's review queue.
+- **What:** `flyp_api/utc/documents.py`, a loop per space in `flyp-utc` every `utc_documents_poll_seconds` (120; 30 to
+  3600): documents modified since the last round become items (channel and kind `document`, source `paperless`; table
+  `utc_documents`, migration `0006`, keeps the link and Paperless's facts); then the list of ids, so deleted documents
+  leave. A document the UTC filed from a message stays that message's attachment. A document goes to the card of its
+  correspondent (the one card of the same name or mail address, else a card of its own; never a guess between two),
+  without a correspondent to Unsorted, where the person sets who it is from (`POST <space>/items/<id>/person`, refusal
+  `utc_person_not_possible` for anything but a document; the hand choice wins over a later correspondent). Tags and
+  document types file into existing subjects of the same name. Searchable (title and Paperless's text, cut at
+  `utc_search_text_chars`; Unsorted included). Task suggestions read documents added in the last
+  `utc_first_import_days` days; a task can be made from a document. In a family space only documents every owner may
+  see in Paperless come in.
+- **Owners' access (replaces the open question of review queue 37):** the group "Flyp space owners" in each space's
+  Paperless, made by the worker with permissions to use documents (nothing about accounts, mail fetching or
+  configuration); each owner's account joins it once it exists; UTC-filed documents stay unowned and are shared (view,
+  change) with the group, also those filed before. Accounts are not made ahead of the first sign-in, because
+  Paperless's sign-in (django-allauth, as configured by the apps part) does not adopt an existing account of the same
+  name; Nextcloud's sign-in does, which is why the third slice makes Nextcloud accounts ahead. Alternatives: setting
+  `PAPERLESS_SOCIAL_ACCOUNT_DEFAULT_GROUPS` in the apps part (a change to another pull request, and the group must
+  exist before the first sign-in anyway); making each owner the documents' owner (a family space has two owners).
+- **Polling, not Paperless's webhook:** the webhook needs a workflow made in every space's Paperless, a route into the
+  API (the proxy does not route internal calls) or a second secret, and a poll is still needed for deletions and for
+  rounds missed while the API was down.
+- **Advisories checked (16 December 2026):** no new library or image; Paperless-ngx 3.6.0 is the version the apps
+  part pins and checked (P3); this slice uses its public API.
+- **Where (SOP, guide):** `docs/guides/unified-threaded-communication.md` ("Documents and paper mail"); register
+  `docs/upstream-customizations.md` ("Paperless-ngx"); module README `modules/flyp-api/README.md`. No manual step for
+  people, so no SOP (setting a person on an Unsorted document is the person's own choice in the app).
+
 ### UTC task suggestions on incoming messages: rules on the server, the person decides (P9)
 
 - **Asked (16 December 2026, P9 fifth slice):** when a mail or chat message is taken in, decide whether it looks like

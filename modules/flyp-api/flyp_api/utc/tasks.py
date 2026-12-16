@@ -33,7 +33,8 @@ CHAT_TITLE_CHARS = 80           # a title taken from a chat message's text (the 
 SHARE_WRITE = 1                 # Vikunja's permission "read and write" for a shared project
 NO_DATE = '0001-01-01'          # how Vikunja writes "no due date"
 DUE_EARLIEST, DUE_LATEST = dt.date(2000, 1, 1), dt.date(2100, 12, 31)
-CHANNEL_WORDS = {'mail': 'mail', 'matrix': 'chat', 'whatsapp': 'WhatsApp', 'telegram': 'Telegram'}
+CHANNEL_WORDS = {'mail': 'mail', 'matrix': 'chat', 'whatsapp': 'WhatsApp', 'telegram': 'Telegram',
+                 'document': 'document'}  # 'document': interim wording, in the screen-text table for the owner
 
 # Per Vikunja (its internal address): the project's id once found, and the owners already given the share.
 _projects: dict[str, int] = {}
@@ -49,7 +50,7 @@ class TaskError(Exception):
 # ---------------------------------------------------------------------------------------------------- the task's text
 def default_title(item: UtcItem) -> str:
     """The mail's subject; for chat (or a mail without subject), the message's first line, at most 80 characters."""
-    if item.channel == 'mail' and (item.title or '').strip():
+    if item.channel in ('mail', 'document') and (item.title or '').strip():  # a document: its Paperless title
         text = short(item.title, TITLE_MAX)
     else:
         lines = [x for x in (item.body or item.preview or '').splitlines() if x.strip()]
@@ -91,7 +92,7 @@ def description(item: UtcItem, link_back: str, excerpt_chars: int, sender: str) 
     """The task's description (Vikunja shows HTML): a short excerpt, where it came from and a link back."""
     parts = []
     excerpt = short(item.body or item.preview or '', excerpt_chars) if excerpt_chars > 0 else ''
-    if excerpt and item.kind == 'message':
+    if excerpt and item.kind in ('message', 'document'):
         parts.append(f'<blockquote><p>{html.escape(excerpt)}</p></blockquote>')
     channel = CHANNEL_WORDS.get(item.channel, item.channel)
     who = 'you' if item.direction == 'out' else (sender or 'someone')

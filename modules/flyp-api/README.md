@@ -13,7 +13,9 @@ It also holds each space's **Unified Threaded Communication (UTC)** index and ru
 same image, the worker that takes in each space's mail (JMAP) and Matrix chats and files their attachments into the
 space's own Nextcloud and Paperless-ngx (the index keeps links only). Search across one space's threads is a call
 here too (PostgreSQL full-text search), and so is turning a message into a task in the space's own Vikunja (the
-index keeps the link and the task's last known state). The workflow, rules, calls and
+index keeps the link and the task's last known state). The worker also reads each space's Paperless: scanned paper
+mail and other documents become items in the threads (by their correspondent), and the space's owners get access to
+what the UTC files there. The workflow, rules, calls and
 refusal codes are in [the UTC guide](../../docs/guides/unified-threaded-communication.md).
 
 What the server holds: public keys of passkeys, one wrapped (encrypted) copy of the space key per passkey, a random
@@ -74,6 +76,7 @@ deployment's environment; an empty value means the default.
 | `FLYP_UTC_SEARCH_MAX_RESULTS` | 50 | 10 to 200 results | Most messages (and people, and subjects) one search returns |
 | `FLYP_UTC_ATTACHMENT_MAX_MB` | 25 | 1 to 200 MB | Largest attachment filed into the space's Nextcloud or Paperless; larger ones stay in their mail or chat |
 | `FLYP_UTC_ATTACHMENT_POLL_SECONDS` | 30 | 5 to 600 seconds | How often waiting attachments are filed and Paperless's tasks checked |
+| `FLYP_UTC_DOCUMENTS_POLL_SECONDS` | 120 | 30 to 3600 seconds | How often each space's Paperless is read for documents (paper mail and other documents into threads) and the owners' Paperless accounts given access |
 | `FLYP_UTC_TASK_EXCERPT_CHARS` | 300 | 0 to 2000 characters | Message text copied into a task made from it (0: only who sent it, when, and the link back) |
 | `FLYP_UTC_TASK_CACHE_SECONDS` | 60 | 0 to 3600 seconds | How long a task's title, due date and done state, as read from Vikunja, are shown before an opened thread asks again |
 | `FLYP_UTC_SUGGEST_TASKS` | 1 | 0 to 1 (1 on, 0 off) | Task suggestions on incoming messages for the whole server; each space can also switch them off (`suggest_tasks` in `spaces.json`) |
@@ -138,7 +141,9 @@ messages against a fake Vikunja (one task per item unless another is asked for, 
 share with owners once they have an account, done state read again after the cache time, every refusal);
 `tests/test_utc_suggest.py` task suggestions (the rules on many English examples, including bank, bill, one-time code
 and newsletter messages; dates resolved in the space's time zone; dismissed stays dismissed; taking in again changes
-nothing).
+nothing); `tests/test_utc_documents.py` documents from a fake Paperless (by correspondent, Unsorted and a person set by
+hand, subjects from tags, search and suggestions on their text, the UTC's own filings not shown twice, deletions, a
+family space's private documents left out, the owners' group and its members).
 `tests/e2e_utc.py` is the end-to-end check on the test system (`deployment/web/e2e-utc.sh`).
 
 ## Licence

@@ -5,7 +5,8 @@ Rules (docs/guides/unified-threaded-communication.md, "Search"):
 * One space at a time: every query is limited to the space's own rows; nothing reads another space.
 * Every word must match, as the start of a word ("tick" finds "tickets"), in any case. No language stemming, so
   names, addresses and mixed languages are found as written.
-* Messages in threads and in Requests are searched; Junk and blocked people's messages are not.
+* Messages in threads and in Requests, and documents (also Unsorted ones), are searched; Junk and blocked people's
+  items are not. A document's text is Paperless's text (OCR), cut like a message's.
 * On PostgreSQL the full-text index (`search_vector`, migration 0003) answers; other databases (the tests' SQLite)
   read the text columns.
 """
@@ -16,7 +17,7 @@ import re
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import FOLDER_INBOX, FOLDER_REQUESTS, UtcIdentity, UtcItem, UtcItemSubject, UtcPerson, UtcSubject
+from ..models import FOLDER_INBOX, FOLDER_REQUESTS, FOLDER_UNSORTED, UtcIdentity, UtcItem, UtcItemSubject, UtcPerson, UtcSubject
 
 MIN_CHARS, MAX_CHARS, MAX_WORDS = 2, 200, 8
 
@@ -37,7 +38,7 @@ def ts_query(found: list[str]) -> str:
 
 
 async def items(s: AsyncSession, space: str, found: list[str], limit: int) -> list[UtcItem]:
-    where = [UtcItem.space == space, UtcItem.folder.in_((FOLDER_INBOX, FOLDER_REQUESTS))]
+    where = [UtcItem.space == space, UtcItem.folder.in_((FOLDER_INBOX, FOLDER_REQUESTS, FOLDER_UNSORTED))]
     if s.bind.dialect.name == 'postgresql':
         match = text("utc_items.search_vector @@ to_tsquery('simple', :q)").bindparams(q=ts_query(found))
         rank = text("ts_rank(utc_items.search_vector, to_tsquery('simple', :q)) DESC").bindparams(

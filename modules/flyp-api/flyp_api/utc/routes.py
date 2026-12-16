@@ -14,12 +14,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import logs
-from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS,
+from ..models import (FOLDER_INBOX, FOLDER_JUNK, FOLDER_REQUESTS, FOLDER_UNSORTED, PERSON_BLOCKED, SPACE_CLOSED_BY_DURESS,
                       SUGGESTION_DISMISSED, SUGGESTION_MADE, SUGGESTION_SUGGESTED, UtcAttachment, UtcIdentity, UtcItem,
-                      UtcItemSubject, UtcItemSuggestion, UtcItemTag, UtcItemTask, UtcPerson, UtcRoom, UtcSubject, User,
+                      UtcDocument, UtcItemSubject, UtcItemSuggestion, UtcItemTag, UtcItemTask, UtcPerson, UtcRoom, UtcSubject, User,
                       now)
 from ..security import Refusal
 from ..settings import Config
+from . import documents as document_rules
 from . import index, search, suggest
 from . import tasks as task_rules
 from .jmap import Jmap, JmapError
@@ -29,7 +30,7 @@ from .tasks import TaskError, Vikunja
 
 LIST_LIMIT = 2000  # items read for one list; older ones are reached through their thread
 SUGGESTED_LIMIT = 100  # open suggestions listed at once ("Suggested tasks")
-SHOWN_FOLDERS = (FOLDER_INBOX, FOLDER_REQUESTS)  # suggestions on items in Junk or from blocked people are not shown
+SHOWN_FOLDERS = (FOLDER_INBOX, FOLDER_REQUESTS, FOLDER_UNSORTED)  # not shown: items in Junk or from blocked people
 
 
 class NameIn(BaseModel):
@@ -56,6 +57,10 @@ class IdentityIn(BaseModel):
 
 class ReplyIn(BaseModel):
     text: str = Field(max_length=200000)
+
+
+class PersonIn(BaseModel):
+    person_id: uuid.UUID
 
 
 class TaskIn(BaseModel):
@@ -135,7 +140,10 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         files: dict[uuid.UUID, list[dict]] = {}
         made: dict[uuid.UUID, list[dict]] = {}
         suggested: dict[uuid.UUID, dict] = {}
+        papers: dict[uuid.UUID, dict] = {}
         if ids:
+            for doc in (await s.execute(select(UtcDocument).where(UtcDocument.item_id.in_(ids)))).scalars():
+                papers[doc.item_id] = document_rules.document_out(doc)
             for sug in (await s.execute(select(UtcItemSuggestion).where(UtcItemSuggestion.item_id.in_(ids))
                                         )).scalars():
                 suggested[sug.item_id] = suggest.suggestion_out(sug)
@@ -167,6 +175,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
                 'tags': sorted(tags.get(r.id, [])),
                 'attachments': files.get(r.id, []),
                 'tasks': made.get(r.id, []),
+                'document': papers.get(r.id),
                 'suggestion': suggested.get(r.id) if shows_suggestions(r) else None,
                 'can_reply': r.kind == 'message' and (who is None or who.state != PERSON_BLOCKED)})
         return out
@@ -389,6 +398,27 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         await s.commit()
         return (await items_out(s, [row]))[0]
 
+    # --- documents from the space's Paperless (paper mail and other documents)
+    @router.get('/{space_name}/documents/unsorted')
+    async def unsorted_documents(space_name: str, who=Depends(current), s: AsyncSession = Depends(db)) -> dict:
+        """Documents not yet tied to a person (no correspondent in Paperless), newest first."""
+        space = space_of(who[1], space_name)
+        return {'items': await items_out(s, await folder_items(s, space, FOLDER_UNSORTED))}
+
+    @router.post('/{space_name}/items/{item_id}/person')
+    async def set_document_person(space_name: str, item_id: uuid.UUID, body: PersonIn, who=Depends(current),
+                                  s: AsyncSession = Depends(db)) -> dict:
+        """Tie one document to a person by hand; its correspondent (if any) stays where it is."""
+        space = space_of(who[1], space_name)
+        row = await item(s, space, item_id)
+        if row.kind != 'document':
+            raise Refusal('utc_person_not_possible', 409)
+        target = await person(s, space, body.person_id)
+        await document_rules.set_person(s, row, target)
+        await s.commit()
+        logs.event('utc_document_person_set', user=who[1].id, space=space.name)
+        return (await items_out(s, [row]))[0]
+
     # --- the contact card
     @router.put('/{space_name}/people/{person_id}')
     async def rename(space_name: str, person_id: uuid.UUID, body: NameIn, who=Depends(current),
@@ -580,7 +610,7 @@ def build_router(config: Config, db: Callable, current: Callable, spaces: Callab
         row = (await s.execute(select(UtcItem).where(UtcItem.id == item_id).with_for_update())).scalar_one_or_none()
         if row is None or row.space != space.name:
             raise Refusal('utc_not_found', 404)
-        if row.kind != 'message':
+        if row.kind not in ('message', 'document'):
             raise Refusal('utc_task_not_possible', 409)
         if body.title is not None and body.title.strip():
             title = task_rules.clean_title(body.title)

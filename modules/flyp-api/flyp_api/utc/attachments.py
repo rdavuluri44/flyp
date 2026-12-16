@@ -329,10 +329,104 @@ class Paperless:
             return 'PENDING', None, ''
         return task_outcome(rows[0])
 
-    async def unowned(self, doc_id: int | str) -> None:
+    async def unowned(self, doc_id: int | str, group_id: int | None = None) -> None:
         """Documents filed by the UTC belong to the space, not to the administrator account that uploaded them:
-        every person who may open this space's Paperless sees them."""
-        await self._json('PATCH', f'/api/documents/{doc_id}/', json={'owner': None})
+        every person who may open this space's Paperless sees them. The space's owners' group may also view and
+        change them explicitly (it still counts if someone gives the document an owner later)."""
+        body: dict = {'owner': None}
+        if group_id is not None:
+            body['set_permissions'] = permissions_for(group_id)
+        await self._json('PATCH', f'/api/documents/{doc_id}/', json=body)
+
+    async def grant(self, doc_ids: list[int], group_id: int) -> None:
+        """Add view and change for the owners' group to these documents, keeping what else they have (merge)."""
+        if doc_ids:
+            await self._json('POST', '/api/documents/bulk_edit/', json={
+                'documents': sorted(set(doc_ids)), 'method': 'set_permissions',
+                'parameters': {'set_permissions': permissions_for(group_id), 'merge': True}})
+
+    # --- reading the space's documents (documents.py)
+    async def pages(self, path: str, params: dict, page_size: int = 25):
+        """Every row of a Paperless list, page by page (its `next` links name the public address, so pages are
+        counted here instead)."""
+        page = 1
+        while True:
+            found = await self._json('GET', path, params={**params, 'page': page, 'page_size': page_size})
+            for row in found.get('results') or []:
+                yield row
+            if not found.get('next'):
+                return
+            page += 1
+
+    async def names(self, kind: str) -> dict[int, dict]:
+        """Correspondents, tags or document types by id: {id: {'name', 'is_inbox_tag'}}."""
+        out = {}
+        async for row in self.pages(f'/api/{kind}/', {'fields': 'id,name,is_inbox_tag'}, 100):
+            out[int(row['id'])] = {'name': str(row.get('name') or ''), 'is_inbox_tag': bool(row.get('is_inbox_tag'))}
+        return out
+
+    async def document_ids(self) -> set[int]:
+        return {int(row['id']) async for row in self.pages('/api/documents/', {'fields': 'id'}, 100)}
+
+    async def user_id(self, username: str) -> tuple[int, list[int]] | None:
+        """(id, group ids) of the Paperless account with this username, or None when there is none yet."""
+        found = await self._json('GET', '/api/users/', params={'username__iexact': username})
+        rows = [r for r in found.get('results') or [] if str(r.get('username', '')).lower() == username.lower()]
+        return (int(rows[0]['id']), [int(g) for g in rows[0].get('groups') or []]) if rows else None
+
+    async def ensure_group(self, name: str, permissions: list[str]) -> int:
+        """The group, made once with these permissions; an existing group gets missing permissions added."""
+        found = await self._json('GET', '/api/groups/', params={'name__iexact': name})
+        rows = [r for r in found.get('results') or [] if str(r.get('name', '')).lower() == name.lower()]
+        if not rows:
+            made = await self._json('POST', '/api/groups/', json={'name': name, 'permissions': permissions})
+            return int(made['id'])
+        have = set(rows[0].get('permissions') or [])
+        if not set(permissions) <= have:
+            await self._json('PATCH', f"/api/groups/{rows[0]['id']}/",
+                             json={'permissions': sorted(have | set(permissions))})
+        return int(rows[0]['id'])
+
+    async def add_to_group(self, user_id: int, groups: list[int], group_id: int) -> None:
+        await self._json('PATCH', f'/api/users/{user_id}/', json={'groups': sorted(set(groups) | {group_id})})
+
+
+def permissions_for(group_id: int) -> dict:
+    return {'view': {'users': [], 'groups': [group_id]}, 'change': {'users': [], 'groups': [group_id]}}
+
+
+OWNERS_GROUP = 'Flyp space owners'
+# What a space's owner may do in its Paperless: everything about documents and how they are sorted, nothing about
+# accounts, mail fetching or the application's own configuration (codenames as in Paperless-ngx 3.6).
+OWNERS_PERMISSIONS = sorted(
+    [f'{action}_{model}' for model in ('document', 'tag', 'correspondent', 'documenttype', 'storagepath', 'savedview',
+                                       'savedviewfilterrule', 'note', 'sharelink', 'customfield',
+                                       'customfieldinstance', 'uisettings')
+     for action in ('view', 'add', 'change', 'delete')] + ['view_paperlesstask'])
+_groups: dict[str, int] = {}  # Paperless address -> the owners' group id, once made or found in this process
+
+
+async def owners_group(docs: Paperless) -> int:
+    if docs.url not in _groups:
+        _groups[docs.url] = await docs.ensure_group(OWNERS_GROUP, OWNERS_PERMISSIONS)
+    return _groups[docs.url]
+
+
+def document_id(link: str) -> int | None:
+    """The Paperless document id in a link made by `Paperless.link`."""
+    m = re.search(r'/documents/(\d+)/details$', link or '')
+    return int(m[1]) if m else None
+
+
+async def drop_document_item(s, space: str, doc_id: int | None) -> None:
+    """A document the UTC filed from a message is shown with its message: an item made for it from Paperless's side
+    (the document poll can see it before its filing is finished) is removed."""
+    if doc_id is None:
+        return
+    found = (await s.execute(select(UtcItem).where(UtcItem.space == space, UtcItem.source == 'paperless',
+                                                   UtcItem.source_id == str(doc_id)))).scalar_one_or_none()
+    if found is not None:
+        await s.delete(found)
 
 
 # ---------------------------------------------------------------------------------------------------- the filer
@@ -378,6 +472,7 @@ class Filer:
             found = await self.docs.by_checksum(sums)
             if found is not None:
                 att.target = target
+                await self.share_with_owners(found)
                 return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(found))
             att.task = await self.docs.upload(att.name, data, att.media_type)
             att.target, att.state = target, ATTACHMENT_PROCESSING
@@ -396,7 +491,12 @@ class Filer:
         status, doc_id, result = await self.docs.task(att.task)
         if status == 'SUCCESS' and doc_id:
             try:
-                await self.docs.unowned(doc_id)
+                group = await owners_group(self.docs)
+            except FilingError as error:  # made or found again at the next document round (documents.py)
+                group = None
+                logs.event('utc_document_share_failed', logging.WARNING, space=self.space.name, code=error.kind)
+            try:
+                await self.docs.unowned(doc_id, group)
             except FilingError as error:  # filed all the same; the administrator account stays its owner
                 logs.event('utc_document_owner_kept', logging.WARNING, space=self.space.name, code=error.kind)
             return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(doc_id))
@@ -404,9 +504,17 @@ class Filer:
             sums = json.loads(att.source_ref or '{}').get('checksums') or []
             found = await self.docs.by_checksum(sums) if sums else None
             if found is not None:  # Paperless already had it ("duplicate")
+                await self.share_with_owners(found)
                 return self.finish(att, ATTACHMENT_FILED, link=self.docs.link(found))
             raise FilingError('paperless_refused')
         return None
+
+    async def share_with_owners(self, doc_id: int | str) -> None:
+        """A document the UTC links to that was already in Paperless: the owners' group may view and change it too."""
+        try:
+            await self.docs.grant([int(doc_id)], await owners_group(self.docs))
+        except FilingError as error:
+            logs.event('utc_document_share_failed', logging.WARNING, space=self.space.name, code=error.kind)
 
     @staticmethod
     def finish(att: UtcAttachment, state: str, link: str = '', reason: str = '') -> None:
@@ -445,6 +553,8 @@ async def file_once(factory: async_sessionmaker, config, space, http: httpx.Asyn
                            code=att.reason, count=att.attempts)
             if att.state in (ATTACHMENT_FILED, ATTACHMENT_SKIPPED, ATTACHMENT_FAILED):
                 done += 1
+            if att.state == ATTACHMENT_FILED and att.target == 'paperless':
+                await drop_document_item(s, space.name, document_id(att.link))
             await s.commit()
     if done:
         logs.event('utc_attachments_filed', space=space.name, count=done)

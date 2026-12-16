@@ -7,7 +7,9 @@ Mail: a short poll of the space's mail server (`Email/changes` since the last st
 the space's own device, waiting up to `utc_chat_wait_seconds` for new events, unless the space has an encryption
 worker (`matrix.worker_url`), which then syncs instead and hands its events to the API's intake. Attachments: every
 `utc_attachment_poll_seconds` the waiting attachments of items in threads are filed into the space's Nextcloud or
-Paperless (`attachments.py`). Logs carry counts only, never senders, subjects, file names or text.
+Paperless (`attachments.py`). Documents: every `utc_documents_poll_seconds` the space's Paperless is read for
+documents added, changed or deleted, which become items (`documents.py`). Logs carry counts only, never senders,
+subjects, file names or text.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ from ..models import UtcCursor, now
 from ..settings import Config, from_environment
 from . import index, suggest
 from .attachments import file_once
+from .documents import documents_once
 from .jmap import Jmap, JmapError
 from .matrix import Matrix, MatrixError
 from .spaces import Space, load
@@ -217,6 +220,25 @@ async def attachments_loop(factory: async_sessionmaker, config: Config, space: S
         failures += 1
 
 
+# ---------------------------------------------------------------------------------------------------- documents
+async def documents_loop(factory: async_sessionmaker, config: Config, space: Space) -> None:
+    failures = 0
+    while True:
+        http = httpx.AsyncClient(timeout=120)
+        try:
+            while True:
+                await documents_once(factory, config, space, http)
+                failures = 0
+                await asyncio.sleep(config.utc_documents_poll_seconds)
+        except Exception as error:  # noqa: BLE001 - any failure: log its kind (never content), wait, retry
+            logs.event('utc_source_failed', logging.WARNING, space=space.name, source='documents',
+                       reason=type(error).__name__, code=getattr(error, 'kind', None))
+        finally:
+            await http.aclose()
+        await asyncio.sleep(RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)])
+        failures += 1
+
+
 async def main() -> None:
     config = from_environment()
     logs.setup()
@@ -232,6 +254,8 @@ async def main() -> None:
             tasks.append(asyncio.create_task(chat_loop(factory, config, space)))
         if space.files or space.docs:
             tasks.append(asyncio.create_task(attachments_loop(factory, config, space)))
+        if space.docs:
+            tasks.append(asyncio.create_task(documents_loop(factory, config, space)))
     logs.event('utc_worker_started', count=len(spaces))
     if not tasks:
         logs.event('utc_no_spaces', logging.WARNING)
