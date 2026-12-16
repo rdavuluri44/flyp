@@ -269,8 +269,8 @@ class SpaceApps:
     def scan(self, name: str, data: bytes, title: str, correspondent: int | None = None,
              tags: tuple[int, ...] = ()) -> int:
         """Hand a document to Paperless as a scanned letter would come in (not through the UTC); its id once taken in."""
-        fields = [('title', title)] + ([('correspondent', str(correspondent))] if correspondent else []) + [
-            ('tags', str(t)) for t in tags]
+        fields = {'title': title, **({'correspondent': str(correspondent)} if correspondent else {}),
+                  **({'tags': [str(t) for t in tags]} if tags else {})}
         r = self.paperless('POST', '/api/documents/post_document/', files={'document': (name, data, 'application/pdf')},
                            data=fields)
         r.raise_for_status()
