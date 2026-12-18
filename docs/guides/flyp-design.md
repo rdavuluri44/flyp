@@ -1,6 +1,7 @@
 # Flyp design: a private, contact-centric stack
 
-**Design, nothing built yet** (owner, 13 and 14 December 2026; P6, P7, P8).
+**Design** (owner, 13 and 14 December 2026; hosting by anyone, host checks and device control added 16 to
+18 December 2026; P6, P7, P8, P10).
 
 ## 1. What it is for, and who uses it
 
@@ -18,12 +19,30 @@ Roles:
 - **user**, with their own locked space;
 - **family member**, a user in the same family group, sharing a family space;
 - **guardian**, a parent responsible for a child's account until the child turns 18;
-- **admin**, who runs a Flyp server and keeps it healthy, and cannot open any space;
+- **host**, anyone who runs a Flyp server for others: a family, an organisation for its employees, a community for
+  its residents;
+- **admin**, who runs a Flyp server for a host and keeps it healthy, and cannot open any space;
 - **self-hoster**, admin and user of their own server;
 - **key-trustee**, one of four people a user names to approve the recovery of their key;
 - **legacy contact**, the address a user names to receive their space after their death.
 
 ## 2. Who it is for, and where it runs
+
+**Anyone can host Flyp, the way anyone can run a Matrix server** (owner, 16 December 2026: "flyp will not follow
+google. it goes matrix way"). The whole stack is open source. An organisation can host it for its employees, a
+community for its residents, a family for itself. Flyp is not one company holding everyone's data.
+
+- **The spaces are always private, whoever hosts.** The admin cannot see user data; privacy and data ownership are
+  the conditions Flyp sets for every host, and what Flyp advises users to expect (owner, 18 December 2026: "employer
+  can host but the spaces are always private. atleast thats whay flyp is suggesting and advises the users").
+- **Flyp does not vet hosts. The app checks them** (owner, 18 December 2026). Every time it connects, the app checks
+  what the host can prove and tells the person in plain words. It only reports; it never refuses to connect, and the
+  person decides. See "Host checks" below.
+- **Bring your own domain.** A person may take an address on the host's domain, but Flyp strongly advises their own
+  domain, so their address stays theirs when they move hosts.
+- **Moving is always the person's right.** See "Moving between hosts" below.
+
+Flyp's own path, as one host among others (owner, 14 December 2026):
 
 | Who | Where it runs | Does the hardware also keep the admin out? | Work item |
 |:--|:--|:--|:--|
@@ -31,9 +50,13 @@ Roles:
 | Friends invited to try | A server bought for it and kept in house, with memory encryption and a TPM inside the processor, running Flyp as a sealed appliance | Yes | P7 |
 | The public | A sealed VM (AMD SEV-SNP) at AWS or Azure | Yes, and the hosting company too | P8 |
 
-A user takes Flyp in one of three ways: an address on the server's Flyp domain (a subdomain of the project's
-domain, with its own mail records), their own domain brought to the server, or their own Flyp server. A user can
-move between the three without losing anything.
+A user takes Flyp in one of three ways: an address on the host's domain (for Flyp's own server, a subdomain of the
+project's domain, with its own mail records), their own domain brought to a host (advised), or their own Flyp
+server. A user can move between the three, and between hosts, without losing anything.
+
+Flyp's own family server runs on ordinary hardware, so the app's host check honestly reports there that the admin
+could read an open space (owner, 18 December 2026: "keep it honest"). The report changes by itself when Flyp's own
+server moves to sealed hardware (P7).
 
 ## 3. Setting it up from scratch
 
@@ -181,16 +204,25 @@ Registration warning (draft wording):
 
 ### Finance (Flyp's main selling point)
 
+Built on **Sure** (AGPL-3.0), one instance with its own database inside each person's space, with Flyp's UTC in
+front of it (owner, 18 December 2026: "go with Sure"; the check and the trial with Indian statements are in the
+maintainers' records of 16 December 2026). Ghostfolio is the alternative on record for investments.
+
 1. Bank and card transactions come from bank SMS (Android), mail alerts and statements; investments from the
    consolidated statements of CAMS, KFintech, NSDL and CDSL, with daily fund prices.
 2. UPI payments are tracked; Flyp starts a payment by opening the user's own UPI app with the details filled in, and
    matches the confirmation back to the thread and the person. It never pays itself.
-3. Loans between friends and family are recorded with schedules, reminders and settlement through UPI links. Flyp
-   records; it never lends, holds or pools money.
+3. **Later, not in the first release** (owner, 18 December 2026): loans between friends and family (peer lending),
+   recorded with schedules, reminders and settlement through UPI links. Flyp records; it never lends, holds or pools
+   money.
 4. Budgets, subscriptions, net worth, insurance policies and renewals, tax reports from investment statements, and
    family finance in the family space.
-5. Not in Flyp: account aggregation (perhaps later as an optional add-on through a regulated partner), paying inside
-   the app, running a lending platform, pulling credit scores.
+5. **Later, not in the first release** (owner, 18 December 2026): account aggregation, perhaps as an optional add-on
+   through a regulated partner.
+6. Not in Flyp: paying inside the app, running a lending platform, pulling credit scores.
+7. The first release has accounts and transactions, transactions and tasks picked up from messages and mail,
+   investment tracking, and UPI: scanning a UPI QR code, handing the payment to the person's UPI app and marking the
+   result.
 
 ### Phones
 
@@ -205,6 +237,66 @@ Registration warning (draft wording):
    Flyp's screens from screenshots and the recent-apps preview.
 5. The iPhone app follows the build and publishing setup of the maintainers' other project's iPhone app, once that
    exists. SMS cannot be read on iPhone; alerts go through Apple's service carrying no content.
+
+### Host checks
+
+1. Flyp publishes, for every release, a signed list of the exact fingerprints of genuine Flyp: the machine image
+   and every app image it runs. Anyone can rebuild Flyp's own code and get the same fingerprints (see section 6).
+2. Each time the app connects, it asks the host's machine for its own signed report of what it runs (on sealed
+   hardware) and compares it with the list.
+3. It shows the person one of three results (wording to be agreed with the owner as a screen table before it is
+   built):
+
+   | What the check finds | What the person is told (draft) |
+   |:--|:--|
+   | Genuine Flyp software on sealed hardware | fully protected |
+   | Genuine Flyp software on an ordinary machine without sealed memory | the admin could read your data on this host |
+   | Software that differs from what Flyp published | this host runs changed software |
+
+4. The app only reports. It never refuses to connect (owner, 18 December 2026: "app should only report, not
+   refuse").
+5. What a machine cannot prove is not claimed: whether a host keeps backups, stays online, is honest about its
+   country or hands over its disks.
+6. People may use other apps (Matrix, JMAP mail and WebDAV clients). Encrypted chat works fully in other Matrix
+   apps; mail, files and documents work while the person's space is open. The check is also published as a small
+   open library and a separate checker, so other apps and people can run it.
+
+### Several hosts, one home host
+
+1. A person can spread their services over several hosts, each on a subdomain of their own domain that their DNS
+   points where they choose, for example mail at one host and files at another (owner, 18 December 2026). One
+   service is not split across two hosts.
+2. One host is the person's **home host**: it holds their key and their threads (UTC), and reaches the services at
+   the other hosts (owner, 18 December 2026: "yes, home host holds the key and threads").
+3. A second host can keep a full encrypted copy of the space, so a move takes minutes: point DNS at the copy.
+
+### Moving between hosts
+
+1. **Moving is always the person's right** (owner, 18 December 2026: "migration is user's right, always").
+2. The whole space is exported, still encrypted, and any Flyp host imports it. A host can never refuse or slow an
+   export.
+3. The export carries the key-trustees' encrypted shares, the trustee list, the two recovery addresses, the legacy
+   contact and any running legacy waiting period. The new host carries a running waiting period on where it was, so
+   a move cannot reset it. The old host deletes its copy once the move is confirmed, and the app shows the person
+   that it did (owner, 18 December 2026: "ok, move them with the space export"). Trustees need do nothing.
+4. People who took the host's domain get their mail and chat forwarded for a while after they leave.
+
+### Device control
+
+1. **Every phone and tablet, iPhone and Android: the app protects Flyp's data itself** (owner, 18 December 2026:
+   "go with the app approach for iphone"). No device management is needed:
+   - the person's list of their devices lives in their own space; removing a device there cancels its key at the
+     home host at once, whether the device is on or off;
+   - the app clears its own cache when it learns its key was cancelled; the duress lock deletes the key at once;
+   - a short cache lifetime, and Face ID, a fingerprint or a PIN each time the app opens;
+   - wiping the whole phone is left to the phone's own service (Find My on iPhone).
+2. **MDMesh for de-Googled phones** (owner, 18 December 2026: "lets give mdmesh for the users who wish to bring
+   degoogled phones to flyp"). A person who brings a de-Googled Android phone can enrol it with MDMesh at first
+   setup, for full control (lock, wipe, apps, settings). Each person is the admin of only their own phones, from
+   inside their own locked space; there is no admin above everyone. MDMesh's own multi-customer mode, with a
+   super-admin who sees every customer's devices, is not used.
+3. Apple's device management is not used: it needs a yearly Apple push certificate per person, signed only through
+   a paid developer account or a third-party community service, for little beyond what the app does itself.
 
 ### Moving in
 
@@ -240,8 +332,24 @@ lands in the right threads and spaces from the first day.
 | Telegram-style cache on the phone | owner, 14 December 2026 |
 | Android builds with and without Google; iPhone after the other project's iPhone app | owner, 14 December 2026 |
 | Web client first, phone apps later; in the browser, passkeys open the spaces (WebAuthn PRF) | owner, 14 December 2026 |
+| Anyone can host Flyp, the Matrix way; spaces always private whoever hosts; own domain advised | owner, 16 and 18 December 2026 |
+| No vetting of hosts: the app checks each host and only reports, never refuses | owner, 18 December 2026 |
+| Flyp's own family server reports honestly that the admin could read an open space | owner, 18 December 2026 |
+| Services may sit at several hosts on one's own subdomains; the home host holds the key and the threads | owner, 18 December 2026 |
+| Moving is always the person's right; recovery and legacy move with the space export | owner, 18 December 2026 |
+| Devices protected by the app itself (iPhone and Android); MDMesh for de-Googled phones, each person the admin of their own | owner, 18 December 2026 |
+| Finance on Sure; account aggregation and peer lending later, not in the first release | owner, 18 December 2026 |
 
-**Considered and set aside (13 and 14 December 2026):**
+**Considered and set aside (13 to 18 December 2026):**
+
+- ~~Flyp-vetted hosts, with Flyp holding audit access to every host~~ (16 December 2026): replaced on 18 December
+  2026 by the app's host checks. Audit by login would make Flyp the one party able to see everything, and vetting
+  every host without fail is more than Flyp can promise.
+- ~~"No subscribers, just a self-hosted stack"~~ (13 December 2026): replaced on 16 December 2026 by hosting by
+  anyone, with spaces always private.
+- ~~Apple's device management for iPhones~~: replaced by the app approach.
+- ~~Firefly III, Actual~~ for finance: Firefly III fails the single sign-on and maintainer checks; Actual has no
+  HTTP API.
 
 - ~~End-to-end encryption with all the work done in the apps~~: it loses server-side threading, document reading,
   photo sorting and office editing, and makes the apps heavy.
@@ -255,7 +363,7 @@ lands in the right threads and spaces from the first day.
 - ~~A recovery code, a hardware key or a second device as ways back~~: recovery is only through the key-trustees
   (a working phone or tablet still approves its replacement).
 
-## 6. How the admin is kept out on the sealed server (P7, P8)
+## 6. How the admin is kept out on the sealed server (P7, P8, P10)
 
 - **Sealed appliance.** A fixed system image with no admin login, no remote shell and no way to add tools; only
   signed public releases install, after a delay; release builds can be repeated by anyone to the identical result.
@@ -266,6 +374,20 @@ lands in the right threads and spaces from the first day.
 - **Physical protection:** memory encryption in the processor (AMD TSME or SME, Intel TME), a TPM inside the
   processor, a case-open switch that cuts power, and network-bound unlock.
 - **In the cloud:** a sealed VM (AMD SEV-SNP); the apps check the processor maker's own proof before unlocking.
+
+**What host checks commit Flyp to** (explained to the owner on 18 December 2026):
+
+- **Hosts run Flyp's machine image exactly as delivered.** The sealed machine reports everything from its first boot
+  step, so any change by a host shows as "changed software". Flyp ships one complete machine image per release and
+  is responsible for its operating-system security updates on a steady schedule.
+- **Flyp's own code builds identically every time** (exact versions, fixed dates in the files, no downloads during
+  the build), and a second, separate machine rebuilds every release and must get the same fingerprints.
+- **Apps Flyp does not write** are listed by the exact fingerprints of their official images; trust in what is
+  inside them rests on their makers. Small ones may be rebuilt by Flyp later if there is a reason.
+- **The signing key** for the list of genuine builds is kept offline, used only at release time and replaceable if
+  it leaks, under an SOP.
+- **Every release adds an entry** to the public list; older releases stay genuine until withdrawn, for example after
+  a security flaw, which turns hosts still running them to "changed software".
 
 **What remains, said plainly to users:** bugs in software while a space is open (the largest risk); users' own
 devices and judgment; the builder of Flyp's releases; laboratory attacks on the processor; who communicates with

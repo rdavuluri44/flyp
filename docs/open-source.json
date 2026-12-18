@@ -43,6 +43,54 @@
       "used_in": ["P4"],
       "status": "evaluating",
       "note": "Recorded as the alternative for code hosting and checks; not examined"
+    },
+    {
+      "name": "Sure",
+      "repo": "https://github.com/we-promise/sure",
+      "licence": "AGPL-3.0",
+      "used_in": ["P6 finance"],
+      "status": "evaluating",
+      "note": "Chosen as Flyp's finance base, 18 December 2026; checked and tried with Indian statements on 16 December 2026 (2026.12.9). Credited and watched once it is built in"
+    },
+    {
+      "name": "Ghostfolio",
+      "repo": "https://github.com/ghostfolio/ghostfolio",
+      "licence": "AGPL-3.0",
+      "used_in": ["P6 finance"],
+      "status": "evaluating",
+      "note": "Alternative on record for investments, 18 December 2026"
+    },
+    {
+      "name": "Firefly III",
+      "repo": "https://github.com/firefly-iii/firefly-iii",
+      "licence": "AGPL-3.0",
+      "used_in": ["P6 finance"],
+      "status": "evaluating",
+      "note": "Set aside 18 December 2026: fails the single sign-on and maintainer checks"
+    },
+    {
+      "name": "Actual",
+      "repo": "https://github.com/actualbudget/actual",
+      "licence": "MIT",
+      "used_in": ["P6 finance"],
+      "status": "evaluating",
+      "note": "Set aside 18 December 2026: no HTTP API"
+    },
+    {
+      "name": "MDMesh",
+      "repo": "https://github.com/rdavuluri44/MDMesh",
+      "licence": "Apache-2.0",
+      "used_in": ["P10 device control"],
+      "status": "evaluating",
+      "note": "Planned 18 December 2026 for people who bring de-Googled phones; each person the admin of their own phones"
+    },
+    {
+      "name": "NanoMDM",
+      "repo": "https://github.com/micromdm/nanomdm",
+      "licence": "Apache-2.0",
+      "used_in": ["P10 device control"],
+      "status": "evaluating",
+      "note": "Set aside 18 December 2026: Apple device management not used; the app protects Flyp's data itself"
     }
   ]
 }
