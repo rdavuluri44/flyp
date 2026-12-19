@@ -1,0 +1,13 @@
+#!/bin/sh
+# Make one locked space (P3) from the template in deployment/spaces/template: folders, secrets, databases, the
+# compose project flyp-space-<name>, mail through the front, the space's bridges registered with Synapse.
+#
+#   sudo deployment/spaces/new-space <name> [--owner <authentik user>]... [--kind user|family]
+#
+# A space name is 2 to 20 lower-case letters and digits, starting with a letter. Running it again for an
+# existing space repairs it and changes nothing that is already right. Details: docs/guides/apps-and-spaces.md.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+[ $# -ge 1 ] || { echo "usage: new-space <name> [--owner <user>]... [--kind user|family]" >&2; exit 2; }
+name=$1; shift
+exec python3 "$here/../apps/flyp_apps.py" space new "$name" "$@"

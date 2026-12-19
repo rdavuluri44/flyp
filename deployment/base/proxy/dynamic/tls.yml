@@ -1,0 +1,12 @@
+# The default certificate for every HTTPS name: a wildcard for *.<test domain>, issued by the test system's own
+# certificate authority (deployment/base/bin/make-ca). Traefik serves it for any router with tls on.
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: false
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/tls/wildcard.crt
+        keyFile: /etc/traefik/tls/wildcard.key

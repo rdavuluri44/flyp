@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Flyp test system: the chat account that posts alerts (default flyp-alerts) and its token, made through the Matrix
+# Authentication Service's admin tool (mas-cli in flyp-mas). Run as root; deploy.sh monitoring runs it.
+#
+#   sudo flyp-alert-account            make the account and the token when missing (idempotent)
+#   sudo flyp-alert-account --renew    issue a new token (the old one keeps working until its session is ended)
+#
+# The token goes to FLYP_SECRETS/base/alerts/matrix-token (root, mode 600) and is never printed. The account has no
+# password and no sign-in through authentik, is not a chat administrator, and is used only by the alert relay.
+# Exit 0 done or skipped (chat not deployed: a note, the relay then waits), 1 MAS refused, 2 bad setting.
+set -euo pipefail
+umask 077
+FLYP_SECRETS=${FLYP_SECRETS:-/opt/flyp/secrets}
+USER_NAME=${FLYP_ALERT_ACCOUNT:-flyp-alerts}
+DIR=$FLYP_SECRETS/base/alerts
+TOKEN=$DIR/matrix-token
+MAS=(docker exec flyp-mas mas-cli manage)
+CONF=(--config /config/config.yaml)
+
+[[ $(id -u) == 0 ]] || { echo "flyp-alert-account: run as root" >&2; exit 2; }
+[[ $USER_NAME =~ ^[a-z0-9][a-z0-9._-]{0,31}$ ]] || { echo "flyp-alert-account: FLYP_ALERT_ACCOUNT=$USER_NAME is not a user name (a-z 0-9 . _ -, up to 32)" >&2; exit 2; }
+install -d -m 700 "$DIR"
+[[ ${1:-} == --renew ]] && rm -f "$TOKEN"
+if [[ $(docker inspect -f '{{.State.Running}}' flyp-mas 2>/dev/null) != true ]]; then
+  echo "  alert account: chat (flyp-mas) is not running; alerts wait in the relay's outbox until it is"; exit 0
+fi
+# register-user refuses an existing name; that is the "already there" case.
+if out=$("${MAS[@]}" register-user "${CONF[@]}" --yes --no-admin --display-name "Flyp alerts" "$USER_NAME" 2>&1); then
+  echo "  alert account: $USER_NAME made"
+elif grep -qiE 'already|exists|taken' <<<"$out"; then
+  echo "  alert account: $USER_NAME exists"
+else
+  echo "flyp-alert-account: MAS refused to make $USER_NAME:" >&2
+  grep -oiE '(error|refused|invalid)[^"]{0,160}' <<<"$out" | head -3 >&2 || true
+  exit 1
+fi
+if [[ ! -s $TOKEN ]]; then
+  out=$("${MAS[@]}" issue-compatibility-token "${CONF[@]}" "$USER_NAME" FLYPALERTS 2>&1) || {
+    echo "flyp-alert-account: MAS did not issue a token for $USER_NAME" >&2; exit 1; }
+  tok=$(grep -oE 'mct_[A-Za-z0-9_]+' <<<"$out" | tail -1) || true
+  [[ -n $tok ]] || { echo "flyp-alert-account: no token found in mas-cli's answer" >&2; exit 1; }
+  printf '%s' "$tok" > "$TOKEN.tmp" && chmod 600 "$TOKEN.tmp" && mv "$TOKEN.tmp" "$TOKEN"
+  unset tok out
+  echo "  alert account: token issued (stored root-only, not shown)"
+fi

@@ -26,7 +26,7 @@ works here. It is generated from the owner's master and is never edited here.
   fingerprints.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (e7db31b 2026-12-02); do not edit. -->
+<!-- Generated from the owner's working agreements (c1d8091 2026-12-16); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -125,6 +125,20 @@ the owner's private operations. A project's own rules above add what is specific
 - **Plain language.** Explain without jargon; give one recommendation rather than a long
   survey; do not assume things about the setup (for example where a machine runs) — check
   or ask.
+- **What a person sees is agreed with the owner before it is built** (owner, 15 December 2026,
+  after a thin-client screen showed texts and choices nobody had agreed: "which text to show in
+  the given situation. why didn't you run this with me before deciding yourself"). For every
+  screen, message, prompt and button a user meets:
+  - I first write a short table: each situation (normal, nothing found, wrong device, failure,
+    retry, done), the exact text shown, and what the person can do next. Only choices that apply
+    in that situation are shown; nothing the person cannot or must not pick is listed.
+  - The owner agrees the table before any build or image that carries the screen starts. Changing
+    a text or a situation later goes back to the owner the same way.
+  - Texts are plain and short: what happened and the one next step. No internal names (device
+    paths, partition labels, error codes, stack traces) on the person's screen; those go to the
+    log or the support report.
+  - A failure never leaves the screen in an unclear state: it says it did not work, that nothing
+    was changed (or what was), and the one safe next step.
 - **Report honestly.** Say what was done, what was tested and what was not; own mistakes and
   correct earlier wrong statements in the records.
 - **Never print secret values.** Do not cat or print profiles, env files, secret JSON or
@@ -420,7 +434,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Deployment | Coolify on Docker Engine | — |
 | Proxy and certificates | Traefik (Let's Encrypt); nginx for static sites | — |
 | Databases and caches | MariaDB, PostgreSQL, Redis | — |
-| Private network and DNS | Tailscale; CoreDNS | Headscale (planned own coordination server) |
+| Private network and DNS | Tailscale (hosted control server today); Headscale (chosen 6 December 2026 as our own control server; a trial runs on the test VM, nothing on production yet); CoreDNS | NetBird (considered 6 December 2026 and set aside: server parts under AGPL and more parts to run; its browser client is not a substitute for a gateway) |
 | Monitoring and logs | Grafana, Prometheus, Loki, Alloy, node_exporter, cAdvisor | — |
 | Backups | restic, writing to RustFS (S3-compatible storage) on TrueNAS; TrueNAS ZFS snapshots | — |
 | Storage and home server | TrueNAS (also hosts the test VM) | — |
@@ -430,7 +444,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Team tasks and follow-up | our own module on Frappe and ERPNext: Assignment Rules, Auto Repeat, maintenance schedules (chosen 28 November 2026, being built) | Vikunja, Frappe Gameplan (considered, set aside for now) |
 | Face attendance | OpenCV with the SFace and YuNet models | MediaPipe, UniFace, Silent-Face-Anti-Spoofing (being evaluated) |
 | Computer certificates | smallstep step-ca (chosen, being set up) | — |
-| Thin clients (diskless, booting from the branch network) | Debian 13, cut down and built by us, with Chromium in the `cage` kiosk; iPXE served by the branch router (chosen 2 December 2026, not built yet) | Alpine Linux in diskless mode (the alternative); LTSP, ThinStation, Porteus Kiosk (considered and set aside) |
+| Thin clients (diskless) | Debian 13, cut down and built by us, with Chromium in the `cage` kiosk; started from a USB stick, or from a UEFI boot entry on an existing Windows PC, with no boot server (changed 7 December 2026) | Network boot with iPXE (built and tried out, then retired 7 December 2026: it needs a boot server on every branch network); Alpine Linux in diskless mode (the alternative); LTSP, ThinStation, Porteus Kiosk (considered and set aside) |
 | Languages | Python, Node.js | — |
 
 ### Principles
