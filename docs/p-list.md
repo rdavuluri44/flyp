@@ -2,7 +2,7 @@
 
 > **Generated file: do not edit by hand.** This is the project's work list (every "P" number used in
 > commits, pull requests, READMEs and `docs/decisions.md`) published from the maintainers' private
-> list on 14 December 2026, with every line kept. Only these categories are replaced, by placeholders: the
+> list on 19 December 2026, with every line kept. Only these categories are replaced, by placeholders: the
 > deploying organisation's name (`<tenant>`), host names (`example.com`), IP addresses
 > (documentation ranges), server file paths and rollback folders, mail addresses, names of people and
 > of third parties' internal products, business file names, and links to private records
@@ -41,7 +41,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 7 | 7 |
+| General | [pending/general.md](p-list/general.md) | 8 | 8 |
 
 ## All P items (index)
 
@@ -54,4 +54,5 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P7 | Stage 2: an own server with memory encryption, friends invited to try | [General](p-list/general.md) | P6 | parked |
 | P8 | Stage 3: a sealed VM in the cloud before Flyp goes public | [General](p-list/general.md) | P7 | parked |
 | P9 | Unified Threaded Communication, first slice | [General](p-list/general.md) | P3, P6 | in progress |
+| P10 | Hosting by anyone: host checks, genuine-build list, moving between hosts, device control | [General](p-list/general.md) | P6, P7, P8 | open |
 <!-- APP-INDEX-END -->

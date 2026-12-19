@@ -1,6 +1,6 @@
 # General: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 14 December 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 19 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -73,7 +73,9 @@ III with Ghostfolio, with real Indian statements); memory per locked space measu
 own tests when built.
 **Depends on:** P5 for the test system and the production machine.
 **Status:** design recorded 14 December 2026. Production machine install started the same day (owner's "give me
-that ubuntu key").
+that ubuntu key"). 18 December 2026: finance on Sure (owner: "go with Sure"); account aggregation and peer lending
+later, not in the first release (next-build list); hosting by anyone, host checks, moving and device control
+recorded in the guide, built under P10.
 ### P7 — Stage 2: an own server with memory encryption, friends invited to try
 
 **App:** general · **Also touches:** P6 · **State:** parked
@@ -100,6 +102,27 @@ before unlocking, with the stage 2 appliance rules on top. Region, price and the
 **Depends on:** P7.
 **Status:** parked, 14 December 2026.
 
+### P10 — Hosting by anyone: host checks, genuine-build list, moving between hosts, device control
+
+**App:** general · **Also touches:** P6, P7, P8 · **State:** open
+
+**Why:** the owner, 16 to 18 December 2026: Flyp goes "the matrix way"; anyone can host it, spaces always private;
+"migration is user's right, always"; the app checks hosts and "should only report, not refuse"; "go with the app
+approach for iphone"; "give mdmesh for the users who wish to bring degoogled phones to flyp".
+**What:** reproducible builds of Flyp's own code and one machine image per release; a signed public list of
+genuine-build fingerprints, with its offline signing key and SOP; the host check in the web client and apps, plus an
+open checker library; the encrypted space export and import (including key-trustee shares, recovery addresses,
+legacy contact and any running legacy wait) and deletion at the old host; several hosts on one's own subdomains with
+one home host; the device list in each space with key cancellation, cache clearing and lock on open; MDMesh enrolment
+for de-Googled phones with each person the admin of their own. Screen texts (host check results and the rest) agreed
+with the owner as tables before they are built.
+**Tested by:** a second machine rebuilds a release to the same fingerprints; the check reports each of the three
+cases correctly on test hosts (genuine sealed, genuine ordinary, changed); a space moved between two test hosts opens
+with recovery and legacy intact and is gone from the old host; a cancelled device cannot open the space and clears
+its cache.
+**Depends on:** P6; sealed hardware (P7, P8) for the "fully protected" case.
+**Status:** recorded 18 December 2026; nothing built.
+
 ### P9 — Unified Threaded Communication, first slice
 
 **App:** general · **Also touches:** P3, P6 · **State:** in progress
@@ -114,4 +137,16 @@ going back through the item's own source; the screener (known contacts, Requests
 subject collects items from two people and two channels, replies arrive through the right channel, unknown senders
 land in Requests; unit tests for the index.
 **Depends on:** P3 (base, Flyp API and apps on the FX test system).
-**Status:** started 14 December 2026.
+**Status:** started 14 December 2026. Draft pull request #10. First slice (`d46d2b5`), second slice: encrypted chats
+(`cf93bff`), third slice (15 December 2026): search within a space and attachments as links into the space's Nextcloud
+and Paperless, deployed on the FX test system at `b53fb18`, end-to-end check 44 of 44 ok. Choices in the review queue
+(31 to 39). Fourth slice (16 December 2026): tasks from messages into each space's Vikunja (the UTC's own Vikunja
+account and token, project "From messages" shared with the owners), deployed on the Flyp VM at `d1cffdb`, end-to-end
+check 58 of 58 ok; choices in the review queue (40 to 48). Fifth slice (16 December 2026): task suggestions on
+incoming messages (rules on the server, Make or Dismiss by the person), deployed on the Flyp VM at `ec598ff`,
+end-to-end check 72 of 72 ok; choices in the review queue (49 to 56). Sixth slice (16 December 2026, server side
+only): paper mail and other documents in each space's Paperless come into the threads (by correspondent, Unsorted,
+subjects by tag, search, suggestions) and the owners get access to their Paperless documents (group "Flyp space
+owners"), deployed on the Flyp VM at `964d6ce`, end-to-end check 86 of 86 ok; choices in the review queue (57 to 65);
+the document screens wait for the owner's agreement (queue 64). Next slices: document screens, push, payments, SMS,
+family chat end to end, sharing.

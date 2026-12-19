@@ -70,6 +70,12 @@
 | Project | Licence | Used in | Tracked | Note |
 |---|---|---|---|---|
 | [Forgejo](https://codeberg.org/forgejo/forgejo) | to verify | P4 | — | Recorded as the alternative for code hosting and checks; not examined |
+| [Sure](https://github.com/we-promise/sure) | AGPL-3.0 | P6 finance | — | Chosen as Flyp's finance base, 18 December 2026; checked and tried with Indian statements on 16 December 2026 (2026.12.9). Credited and watched once it is built in |
+| [Ghostfolio](https://github.com/ghostfolio/ghostfolio) | AGPL-3.0 | P6 finance | — | Alternative on record for investments, 18 December 2026 |
+| [Firefly III](https://github.com/firefly-iii/firefly-iii) | AGPL-3.0 | P6 finance | — | Set aside 18 December 2026: fails the single sign-on and maintainer checks |
+| [Actual](https://github.com/actualbudget/actual) | MIT | P6 finance | — | Set aside 18 December 2026: no HTTP API |
+| [MDMesh](https://github.com/rdavuluri44/MDMesh) | Apache-2.0 | P10 device control | — | Planned 18 December 2026 for people who bring de-Googled phones; each person the admin of their own phones |
+| [NanoMDM](https://github.com/micromdm/nanomdm) | Apache-2.0 | P10 device control | — | Set aside 18 December 2026: Apple device management not used; the app protects Flyp's data itself |
 | [Valkey](https://github.com/valkey-io/valkey) | BSD-3-Clause | P3 | — | The alternative to Redis for the spaces cache and queue; not tried. |
 | [Nextcloud Deck](https://github.com/nextcloud/deck) | AGPL-3.0 | P3 | — | The alternative to Vikunja on record (design guide); not tried. |
 | [matrix-nio](https://github.com/matrix-nio/matrix-nio) | ISC | considered for UTC (Matrix, end-to-end encrypted rooms) | — | Checked 14 December 2026 for reading end-to-end encrypted rooms on the server: fails 'actively maintained' (newest release 0.26.0 of 23 July 2026, no commit since then). Not used; encrypted rooms are not read in the first UTC slice |
