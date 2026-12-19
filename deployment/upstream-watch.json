@@ -21,8 +21,8 @@
     },
     "cpython": {
       "github": "python/cpython",
-      "version": "3.14.10",
-      "reviewed": "v3.15.2",
+      "version": "3.14.11",
+      "reviewed": "v3.15.3",
       "releases": "tags",
       "licence_sha": "20cf39097c68baa17cc566b64e76d34ebf034044",
       "osv": "https://github.com/python/cpython",
