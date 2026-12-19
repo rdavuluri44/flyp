@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Flyp test system: the authentik group of one space, its owners, and its apps limited to them.
+
+    sudo new-space-group <space> [<username>]...
+    sudo new-space-group --remove-member <space> <username>
+
+<space>: lower-case letters, digits and "-", starting with a letter, at most 30 characters.
+1. Makes the group FLYP_SPACE_GROUP_PREFIX<space> (default prefix "flyp-space-") when missing, with the attribute
+   flyp_space = <space>, and adds the named people (existing authentik user names) to it. Nobody is removed except
+   with --remove-member.
+2. Gives the space's mail client the claim flyp_space=<space> (new-oidc-client --claim flyp-<space>-mail), kept for
+   when the client is made if it does not exist yet.
+3. Limits each existing client of the space (flyp-<space>-mail, -files, -docs, -tasks) to the group
+   (new-oidc-client --add-group). Clients made later are limited by the apps' own run with
+   FLYP_SPACE_GROUP_PREFIX set.
+Running it again changes nothing that is right. Exit 2: bad arguments. Exit 1: an unknown user name (the group and
+the other members are still made) or authentik refused a change.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+PREFIX = os.environ.get('FLYP_SPACE_GROUP_PREFIX', 'flyp-space-')
+WORKER = os.environ.get('FLYP_AUTHENTIK_WORKER', 'flyp-authentik-worker')
+SECRETS = Path(os.environ.get('FLYP_SECRETS', '/opt/flyp/secrets'))
+NEW_OIDC_CLIENT = str(Path(__file__).resolve().with_name('new-oidc-client'))
+SPACE = re.compile(r'^[a-z][a-z0-9-]{0,29}$')
+USER = re.compile(r'^[A-Za-z0-9._@+-]{1,150}$')
+APPS = ('mail', 'files', 'docs', 'tasks')
+
+
+def fail(message, code=2):
+    print('new-space-group: ' + message, file=sys.stderr)
+    sys.exit(code)
+
+
+def ak_shell(code):
+    result = subprocess.run(['docker', 'exec', '-i', WORKER, 'ak', 'shell'], input=code.encode(), capture_output=True)
+    if result.returncode:
+        fail('authentik shell failed: ' + (result.stderr.decode(errors='replace').strip().splitlines() or [''])[-1], 1)
+    return [line[6:] for line in result.stdout.decode(errors='replace').splitlines() if line.startswith('VALUE ')]
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        fail('run as root')
+    if not re.match(r'^[a-z0-9-]{0,30}$', PREFIX):
+        fail('FLYP_SPACE_GROUP_PREFIX may hold a-z, 0-9 and - only (at most 30)')
+    if argv[:1] == ['--remove-member']:
+        if len(argv) != 3 or not SPACE.match(argv[1]) or not USER.match(argv[2]):
+            fail('usage: new-space-group --remove-member <space> <username>')
+        ak_shell('from authentik.core.models import Group, User\n'
+                 'g = Group.objects.get(name=%s)\n'
+                 'g.users.remove(*User.objects.filter(username=%s))\n' % (json.dumps(PREFIX + argv[1]), json.dumps(argv[2])))
+        print('new-space-group: %s removed from %s' % (argv[2], PREFIX + argv[1]))
+        return 0
+    if not argv or not SPACE.match(argv[0]):
+        fail('usage: new-space-group <space> [<username>]...')
+    space, members = argv[0], argv[1:]
+    for member in members:
+        if not USER.match(member):
+            fail('bad user name: ' + member)
+    group = PREFIX + space
+    out = ak_shell(f'''
+import json
+from authentik.core.models import Group, User
+g, _ = Group.objects.get_or_create(name={json.dumps(group)})
+if g.attributes.get("flyp_space") != {json.dumps(space)}:
+    g.attributes["flyp_space"] = {json.dumps(space)}
+    g.save()
+wanted = {json.dumps(members)}
+users = list(User.objects.filter(username__in=wanted))
+g.users.add(*users)
+print("VALUE " + json.dumps({{"missing": sorted(set(wanted) - {{u.username for u in users}}),
+                             "members": sorted(g.users.values_list("username", flat=True))}}))
+''')
+    state = json.loads(out[0])
+    status = 0
+    if state['missing']:
+        print('new-space-group: no such user: ' + ', '.join(state['missing']), file=sys.stderr)
+        status = 1
+    if subprocess.run([NEW_OIDC_CLIENT, '--claim', 'flyp-%s-mail' % space, 'flyp_space=' + space]).returncode:
+        status = 1
+    clients = SECRETS / 'authentik' / 'clients'
+    for app in APPS:
+        slug = 'flyp-%s-%s' % (space, app)
+        spec = clients / (slug + '.json')
+        made = spec.exists() and not json.loads(spec.read_text()).get('pending')
+        if made and subprocess.run([NEW_OIDC_CLIENT, '--add-group', slug, group]).returncode:
+            status = 1
+    print('new-space-group: %s has %d member(s): %s' % (group, len(state['members']), ', '.join(state['members'])))
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

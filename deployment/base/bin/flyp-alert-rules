@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Give Grafana the alert rules of monitoring/prometheus/rules.yml, so Grafana's alerting sends them to the admin.
+
+    sudo flyp-alert-rules [RULES_FILE]          push every group; remove groups no longer in the file
+    flyp-alert-rules --split RULES_FILE         print the groups as Grafana receives them (no change)
+
+One source for the rules: Prometheus evaluates the file for its own page and the dashboard; Grafana imports the
+same groups through its Prometheus conversion API (folder FLYP_ALERT_FOLDER, default "Flyp test system") and
+evaluates them for delivery. Imported rules cannot be edited in Grafana; change the file through a pull request.
+Grafana is called inside its container (flyp-grafana) as its local administrator, whose password never leaves it.
+Exit 1 when Grafana refuses a group, 2 for a bad argument. Part of Flyp (AGPL-3.0).
+"""
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.parse
+
+HERE = pathlib.Path(__file__).resolve().parent
+DEFAULT = HERE.parent / 'monitoring/prometheus/rules.yml'
+API = 'http://localhost:3000/api/convert/prometheus/config/v1/rules'
+
+
+def split(text):
+    """The groups of a Prometheus rule file as {name: YAML of that one group}, by layout: each group starts with
+    '  - name: <group>' under 'groups:' and its lines are indented by four spaces (the layout of rules.yml)."""
+    groups, name, lines = {}, None, []
+    body = text.split('\ngroups:\n', 1)
+    if len(body) != 2:
+        raise ValueError('no "groups:" line')
+    for line in body[1].splitlines():
+        m = re.match(r'  - name: (\S+)\s*$', line)
+        if m:
+            if name:
+                groups[name] = '\n'.join(lines) + '\n'
+            name, lines = m.group(1), [f'name: {m.group(1)}']
+        elif line.strip() and not line.lstrip().startswith('#'):
+            if not line.startswith('    ') or name is None:
+                raise ValueError(f'unexpected line outside a group: {line!r}')
+            lines.append(line[4:])
+    if name:
+        groups[name] = '\n'.join(lines) + '\n'
+    return groups
+
+
+def grafana(method, path, body=None, extra=()):
+    cmd = ['docker', 'exec', '-i', 'flyp-grafana', 'sh', '-c',
+           'curl -sS -o /tmp/flyp-rules.out -w "%{http_code}" -u "grafana-admin:$GF_SECURITY_ADMIN_PASSWORD" '
+           '-X "$0" -H "Content-Type: application/yaml" -H "X-Grafana-Alerting-Datasource-UID: flyp-prometheus" '
+           '"$@"; echo; cat /tmp/flyp-rules.out; rm -f /tmp/flyp-rules.out', method, *extra]
+    if body is not None:
+        cmd += ['--data-binary', '@-']
+    cmd.append(API + path)
+    r = subprocess.run(cmd, input=body or '', capture_output=True, text=True)
+    code, _, out = r.stdout.partition('\n')
+    return int(code or 0), out
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == '--split':
+        for name, y in split(pathlib.Path(argv[2]).read_text()).items():
+            print(f'--- {name}\n{y}')
+        return 0
+    if len(argv) > 2:
+        print(__doc__)
+        return 2
+    path = pathlib.Path(argv[1]) if len(argv) == 2 else DEFAULT
+    folder = __import__('os').environ.get('FLYP_ALERT_FOLDER') or 'Flyp test system'
+    ns = '/' + urllib.parse.quote(folder, safe='')
+    groups = split(path.read_text())
+    failed = 0
+    for name, y in groups.items():
+        code, out = grafana('POST', ns, y)
+        if code not in (200, 202):
+            print(f'flyp-alert-rules: Grafana refused group {name} ({code}): {out[:300]}', file=sys.stderr)
+            failed += 1
+    code, out = grafana('GET', ns)
+    if code == 200:
+        for old in sorted(set(re.findall(r'(?m)^\s*- name: (\S+)\s*$', out)) - set(groups)):
+            c, _ = grafana('DELETE', f'{ns}/{urllib.parse.quote(old, safe="")}')
+            print(f'  removed group {old} ({c})')
+    print(f'  alert rules in Grafana: {len(groups) - failed} of {len(groups)} groups, folder "{folder}"')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

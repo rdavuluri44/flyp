@@ -1,0 +1,95 @@
+// Flyp test system: logs into Loki. Every container's output (kept in Loki when the container is recreated) and the
+// host's systemd journal. Adapted from the maintainers' other project (AGPL-3.0-or-later).
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = []
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  labels        = { job = "containers" }
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "host" {
+  max_age       = "24h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "journal" }
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://flyp-loki:3100/loki/api/v1/push"
+  }
+}
+
+// Uptime and certificate checks (blackbox probes), pushed to Prometheus. The targets are written every minute by
+// flyp-host-metrics into FLYP_BASE_ROOT/data/uptime/targets.json (fixed ones plus each space's apps); inside targets
+// are reached on the flyp network, public addresses go through Traefik with the test certificate authority, so the
+// proxy and the certificate are checked too. Alert rules: prometheus/rules.yml (flyp-uptime).
+local.file "uptime_targets" {
+  filename = "/etc/flyp/uptime/targets.json"
+}
+
+prometheus.exporter.blackbox "uptime" {
+  config  = "{ modules: { http_2xx: { prober: http, timeout: 10s, http: { preferred_ip_protocol: ip4, tls_config: { ca_file: /etc/flyp/flyp-test-ca.crt } } }, tcp_connect: { prober: tcp, timeout: 10s, tcp: { preferred_ip_protocol: ip4 } } } }"
+  targets = encoding.from_json(local.file.uptime_targets.content)
+}
+
+// Each probe keeps its own series: instance = the probed address, probe = the target's name.
+discovery.relabel "uptime" {
+  targets = prometheus.exporter.blackbox.uptime.targets
+  rule {
+    source_labels = ["__param_target"]
+    target_label  = "instance"
+  }
+  rule {
+    source_labels = ["job"]
+    regex         = "(?:.*/)?([^/]+)"
+    target_label  = "probe"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "uptime"
+  }
+}
+
+prometheus.scrape "uptime" {
+  targets         = discovery.relabel.uptime.output
+  scrape_interval = "30s"
+  job_name        = "uptime"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+  endpoint {
+    url = "http://flyp-prometheus:9090/api/v1/write"
+  }
+}

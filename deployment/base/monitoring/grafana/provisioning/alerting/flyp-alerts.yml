@@ -1,0 +1,27 @@
+# Flyp test system: where Grafana sends alerts. One contact point, the alert relay (flyp-alert-relay on the flyp
+# network), which posts serious alerts to the "Flyp alerts" chat room at once and keeps the rest for the daily
+# summary. The webhook token comes from the environment (grafana.env, made by deploy.sh); it is not in this file.
+# Settings: deployment/base/monitoring/README.md.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: flyp-alert-relay
+    receivers:
+      - uid: flyp-alert-relay
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://flyp-alert-relay:9095/grafana
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $FLYP_ALERT_RELAY_TOKEN
+          maxAlerts: 0
+policies:
+  - orgId: 1
+    receiver: flyp-alert-relay
+    # Every alert on its own, so the relay can tell each one's severity; Grafana re-sends a firing alert every
+    # repeat interval and the relay decides whether to post it again (FLYP_ALERT_STILL_FIRING_HOURS).
+    group_by: ['...']
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 1h
