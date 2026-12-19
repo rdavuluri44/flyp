@@ -1,0 +1,204 @@
+# Flyp test system: monitoring (Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor) and the alert relay.
+# Settings: deployment/base/monitoring/README.md. Adapted from the maintainers' other project
+# (integrations/monitoring/observability, AGPL-3.0-or-later).
+name: flyp-monitoring
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    container_name: flyp-prometheus
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_PROMETHEUS_MEMORY:-512m}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${FLYP_METRICS_RETENTION:-15d}
+      - --storage.tsdb.retention.size=${FLYP_METRICS_RETENTION_SIZE:-4GB}
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks: [flyp]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://localhost:9090/-/ready]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    container_name: flyp-loki
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_LOKI_MEMORY:-512m}
+    command: [-config.file=/etc/loki/loki.yml, "-store.retention=${FLYP_LOG_RETENTION:-336h}"]
+    volumes:
+      - ./loki:/etc/loki:ro
+      - loki-data:/loki
+    # The image has no shell or HTTP client for a health check; Prometheus reads its /metrics (ScrapeTargetDown).
+    networks: [flyp]
+  alloy:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    container_name: flyp-alloy
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_ALLOY_MEMORY:-256m}
+    user: "0:0"
+    environment:
+      FLYP_TEST_DOMAIN: ${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}
+    command: [run, --storage.path=/var/lib/alloy, --server.http.listen-addr=0.0.0.0:12345, /etc/alloy/config.alloy]
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      - ${FLYP_BASE_ROOT:-/opt/flyp/test/base}/ca/flyp-test-ca.crt:/etc/flyp/flyp-test-ca.crt:ro
+      - ${FLYP_BASE_ROOT:-/opt/flyp/test/base}/data/uptime:/etc/flyp/uptime:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - alloy-data:/var/lib/alloy
+    networks: [flyp]
+    healthcheck:
+      test: [CMD-SHELL, "bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345 && printf \"GET /-/ready HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    container_name: flyp-grafana
+    restart: unless-stopped
+    mem_limit: ${FLYP_GRAFANA_MEMORY:-384m}
+    env_file:
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/base/grafana.env
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}/
+      GF_SECURITY_ADMIN_USER: grafana-admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_ORG_CREATE: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: ${FLYP_GRAFANA_HIDE_LOGIN_FORM:-false}
+      GF_AUTH_OAUTH_AUTO_LOGIN: "false"
+      GF_AUTH_SIGNOUT_REDIRECT_URL: https://auth.${FLYP_TEST_DOMAIN}/application/o/grafana/end-session/
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Flyp sign-in
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid email profile
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: https://auth.${FLYP_TEST_DOMAIN}/application/o/authorize/
+      # Server-to-server calls stay on the flyp network.
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://flyp-authentik-server:9000/application/o/token/
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://flyp-authentik-server:9000/application/o/userinfo/
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: (contains(groups[*], '${FLYP_MONITORING_GROUP:-Flyp admins}') || contains(groups[*], 'authentik Admins')) && 'Admin' || 'Viewer'
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [flyp]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://localhost:3000/api/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+      traefik.enable: "true"
+      traefik.http.routers.flyp-grafana.rule: Host(`grafana.${FLYP_TEST_DOMAIN}`)
+      traefik.http.services.flyp-grafana.loadbalancer.server.port: "3000"
+  alert-relay:
+    # Our own relay (alert-relay/relay.py, standard library only) on the official Python image the Flyp API uses.
+    image: python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    container_name: flyp-alert-relay
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_ALERT_RELAY_MEMORY:-64m}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: [python, -I, /app/relay.py, serve]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      FLYP_ALERT_SERVER_NAME: matrix.${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}
+      FLYP_ALERT_MATRIX_URL: ${FLYP_ALERT_MATRIX_URL:-http://flyp-synapse:8008}
+      FLYP_ALERT_GRAFANA_URL: https://grafana.${FLYP_TEST_DOMAIN}
+      FLYP_ALERT_MEMBERS: ${FLYP_ALERT_MEMBERS:-}
+      FLYP_ALERT_DIGEST_TIME: ${FLYP_ALERT_DIGEST_TIME:-08:00}
+      FLYP_ALERT_TIMEZONE: ${FLYP_ALERT_TIMEZONE:-UTC}
+      FLYP_ALERT_NOW_SEVERITIES: ${FLYP_ALERT_NOW_SEVERITIES:-critical}
+      FLYP_ALERT_DIGEST_EMPTY: ${FLYP_ALERT_DIGEST_EMPTY:-true}
+      FLYP_ALERT_CHAT_OUTAGE_MINUTES: ${FLYP_ALERT_CHAT_OUTAGE_MINUTES:-2}
+      FLYP_ALERT_STILL_FIRING_HOURS: ${FLYP_ALERT_STILL_FIRING_HOURS:-12}
+    volumes:
+      - ./alert-relay:/app:ro
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/base/alerts:/run/secrets/alerts:ro
+      - alert-relay-data:/data
+    networks: [flyp]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9095/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+  node-exporter:
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    container_name: flyp-node-exporter
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_NODE_EXPORTER_MEMORY:-96m}
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/host${FLYP_BASE_ROOT:-/opt/flyp/test/base}/data/textfile
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|var/snap/.+)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+    networks: [flyp]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://localhost:9100/metrics]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    container_name: flyp-cadvisor
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_CADVISOR_MEMORY:-256m}
+    privileged: true
+    devices: [/dev/kmsg]
+    command: [--housekeeping_interval=30s, --docker_only=true, --store_container_labels=false, "--enable_metrics=cpu,memory,network,oom_event"]
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/run:/var/run:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    networks: [flyp]
+volumes:
+  prometheus-data:
+    name: flyp-prometheus-data
+  loki-data:
+    name: flyp-loki-data
+  alloy-data:
+    name: flyp-alloy-data
+  grafana-data:
+    name: flyp-grafana-data
+  alert-relay-data:
+    name: flyp-alert-relay-data
+networks:
+  flyp:
+    external: true
