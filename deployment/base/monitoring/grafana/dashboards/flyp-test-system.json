@@ -1,0 +1,460 @@
+{
+ "uid": "flyp-test-system",
+ "title": "Flyp test system",
+ "tags": [
+  "flyp"
+ ],
+ "timezone": "utc",
+ "schemaVersion": 41,
+ "refresh": "1m",
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "editable": false,
+ "panels": [
+  {
+   "id": 1,
+   "title": "Firing alerts",
+   "type": "table",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "ALERTS{alertstate=\"firing\"}",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "description": "Alerts firing now. Delivery to the admin (inbox, mail) is still to come: check here.",
+   "transformations": [
+    {
+     "id": "labelsToFields"
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Value": true,
+       "__name__": true,
+       "alertstate": true,
+       "system": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Containers not running",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "count(flyp_container_running == 0) or vector(0)",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": 3,
+   "title": "ZFS pools online",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 7,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "min(flyp_zpool_online) or vector(-1)",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "ONLINE",
+         "color": "green"
+        },
+        "0": {
+         "text": "NOT ONLINE",
+         "color": "red"
+        },
+        "-1": {
+         "text": "no data",
+         "color": "orange"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 4,
+   "title": "SMART warnings",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 7,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "sum(flyp_smart_warning > bool 0) or vector(0)",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": 5,
+   "title": "Hours since SSD copy",
+   "type": "stat",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 7,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "(time() - max(flyp_copy_last_success_timestamp_seconds)) / 3600",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 26
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": 6,
+   "title": "Disk use",
+   "type": "bargauge",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 12,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs|nsfs|ramfs|zfs|fuse.*\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs|nsfs|ramfs|zfs|fuse.*\"}",
+     "instant": true,
+     "legendFormat": "{{mountpoint}}{{pool}}"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "flyp_zpool_capacity_ratio",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 0.7
+       },
+       {
+        "color": "red",
+        "value": 0.8
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": 7,
+   "title": "Memory per container",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 11,
+    "w": 12,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "sum by (name) (container_memory_working_set_bytes{name=~\"flyp-.+\"})",
+     "instant": false,
+     "legendFormat": "{{name}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    }
+   }
+  },
+  {
+   "id": 8,
+   "title": "Host memory available",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 17,
+    "w": 12,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "node_memory_MemAvailable_bytes",
+     "instant": false,
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    }
+   }
+  },
+  {
+   "id": 9,
+   "title": "CPU per container",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 17,
+    "w": 12,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"flyp-.+\"}[5m]))",
+     "instant": false,
+     "legendFormat": "{{name}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "cores"
+    }
+   }
+  },
+  {
+   "id": 10,
+   "title": "Container status",
+   "type": "table",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "flyp-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 24,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "flyp_container_running",
+     "instant": true,
+     "legendFormat": ""
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "flyp-prometheus"
+     },
+     "expr": "flyp_container_restarts_total",
+     "instant": true,
+     "legendFormat": ""
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge"
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true,
+       "instance": true,
+       "job": true,
+       "system": true
+      },
+      "renameByName": {
+       "Value #A": "running",
+       "Value #B": "restarts"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -25,3 +25,4 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Open source and upstream watch](operations-open-source.md) | Credits, tracking, releases, advisories, licences |
 | [Sign-in and locked spaces](sign-in-and-locked-spaces.md) | Passkeys with PRF, wrapped space keys, sessions, the duress PIN (web client) |
 | [Unified Threaded Communication](unified-threaded-communication.md) | The UTC index, taking in mail and chat, the screener, contact cards, subjects, replies |
+| [The test system](operations-test-system.md) | Proxy and certificates, shared database, sign-in, monitoring |

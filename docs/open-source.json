@@ -36,13 +36,14 @@
       "repo": "https://github.com/python/cpython",
       "licence": "PSF-2.0",
       "used_in": [
-        "repository tools"
+        "repository tools",
+        "test system: the alert relay, on the official python:3.14.10-slim-trixie image (P3)"
       ],
       "status": "adopted",
       "watch": [
         "cpython"
       ],
-      "note": "3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026: not affected, our tools keep no cookies. 3.15 not taken up yet"
+      "note": "3.14.10. CVE-2026-124249 (http.cookiejar), checked 5 December 2026 and again 14 December 2026 for the alert relay: not affected, our tools and the relay keep no cookies. 3.15 not taken up yet"
     },
     {
       "name": "ERPNext integrations (the maintainers' own)",
@@ -171,7 +172,7 @@
       ],
       "status": "adopted",
       "not_watched": "Comes with py_webauthn and is pinned with it; py_webauthn is watched",
-      "note": "19.2.0 (7 December 2026; 5 active authors). The Rust crypto (Olm, Megolm) for matrix-js-sdk; raised from the 18.9.2 matrix-js-sdk 45.2.0 asks for with an npm override (19.x breaks only QR-login and room-key-bundle APIs we do not use; tests and the end-to-end check pass). No advisories (GitHub, OSV, 14 December 2026); vodozemac 0.12.0 inside, past the vodozemac advisories of November 2026. 19.3.0 came out 14 December 2026 (dehydration-key changes only): not taken up yet"
+      "note": "51.0.1. Licence file read and OSV checked on 14 December 2026: no advisory open at the pinned version"
     },
     {
       "name": "cbor2",
@@ -337,6 +338,131 @@
         "matrix-sdk-crypto-wasm"
       ],
       "note": "19.2.0 (7 December 2026; 5 active authors). The Rust crypto (Olm, Megolm) for matrix-js-sdk; raised from the 18.9.2 matrix-js-sdk 45.2.0 asks for with an npm override (19.x breaks only QR-login and room-key-bundle APIs we do not use; tests and the end-to-end check pass). No advisories (GitHub, OSV, 14 December 2026); vodozemac 0.12.0 inside, past the vodozemac advisories of November 2026. 19.3.0 came out 14 December 2026 (dehydration-key changes only): not taken up yet"
+    },
+    {
+      "name": "Traefik",
+      "repo": "https://github.com/traefik/traefik",
+      "licence": "MIT",
+      "used_in": [
+        "test system: reverse proxy (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "traefik"
+      ],
+      "note": "3.8.2. Advisories checked 14 December 2026: none open at 3.8.2 (the December fixes shipped in 3.8.1)"
+    },
+    {
+      "name": "PostgreSQL",
+      "repo": "https://github.com/postgres/postgres",
+      "licence": "PostgreSQL",
+      "used_in": [
+        "test system: shared database (P3)"
+      ],
+      "status": "adopted",
+      "not_watched": "publishes no GitHub releases or advisories; checked on postgresql.org/support/security at each update",
+      "note": "18.7, official Docker image. Advisories checked 14 December 2026 (tool check report): none open at 18.7"
+    },
+    {
+      "name": "authentik",
+      "repo": "https://github.com/goauthentik/authentik",
+      "licence": "MIT (core; authentik/enterprise under its own licence, not used)",
+      "used_in": [
+        "test system: sign-in (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "authentik"
+      ],
+      "note": "2026.11.0. Advisories checked 14 December 2026: none open at 2026.11.0 (the November critical fixes are included)"
+    },
+    {
+      "name": "Prometheus",
+      "repo": "https://github.com/prometheus/prometheus",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "test system: monitoring (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "prometheus"
+      ],
+      "note": "3.17.0. Advisories checked 14 December 2026: none open"
+    },
+    {
+      "name": "Grafana",
+      "repo": "https://github.com/grafana/grafana",
+      "licence": "AGPL-3.0",
+      "used_in": [
+        "test system: monitoring dashboards (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "grafana"
+      ],
+      "note": "13.4.0 (OSS). Advisories checked 14 December 2026: none open; the CVEs that affected 13.3.2 are fixed in 13.3.3 and 13.4.0"
+    },
+    {
+      "name": "Grafana Loki",
+      "repo": "https://github.com/grafana/loki",
+      "licence": "AGPL-3.0",
+      "used_in": [
+        "test system: logs (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "loki"
+      ],
+      "note": "3.7.11. Advisories checked 14 December 2026: none published"
+    },
+    {
+      "name": "Grafana Alloy",
+      "repo": "https://github.com/grafana/alloy",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "test system: log collection and uptime probes (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "alloy"
+      ],
+      "note": "1.23.0, with its built-in blackbox exporter for uptime and certificate checks. Advisories checked 14 December 2026: none published"
+    },
+    {
+      "name": "node_exporter",
+      "repo": "https://github.com/prometheus/node_exporter",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "test system: host metrics (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "node-exporter"
+      ],
+      "note": "1.13.1. Advisories checked 14 December 2026: none published"
+    },
+    {
+      "name": "cAdvisor",
+      "repo": "https://github.com/google/cadvisor",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "test system: container metrics (P3)"
+      ],
+      "status": "adopted",
+      "watch": [
+        "cadvisor"
+      ],
+      "note": "0.61.1. Advisories checked 14 December 2026: none published"
+    },
+    {
+      "name": "ERPNext integrations monitoring and identity (the maintainers' own)",
+      "repo": "https://github.com/rdavuluri44/erpnext_drive_integrations",
+      "licence": "AGPL-3.0-or-later",
+      "used_in": [
+        "deployment/base/monitoring"
+      ],
+      "status": "borrowed",
+      "not_watched": "our own code, adapted once (Loki and Prometheus configuration, Grafana provisioning)"
     }
   ]
 }
