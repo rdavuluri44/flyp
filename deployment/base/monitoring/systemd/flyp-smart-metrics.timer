@@ -1,0 +1,10 @@
+[Unit]
+Description=Flyp test system: smart facts for monitoring, every 30min
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

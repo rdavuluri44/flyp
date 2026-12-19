@@ -27,6 +27,78 @@
       "licence_sha": "20cf39097c68baa17cc566b64e76d34ebf034044",
       "osv": "https://github.com/python/cpython",
       "advisories": ["CVE-2026-124249"]
+    },
+    "traefik": {
+      "github": "traefik/traefik",
+      "version": "3.8.2",
+      "pin": "sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267",
+      "reviewed": "v3.8.2",
+      "releases": "releases",
+      "licence_sha": "50d2fa2c7069a50f44252b486f1430c9a7b23b4f",
+      "advisories": ["GHSA-2272-4vv8-65ww", "GHSA-28hp-c82p-8vqj", "GHSA-3ccp-42pg-hgv6", "GHSA-3g6v-2r68-prfc", "GHSA-3q9r-p662-5j8m", "GHSA-3rh5-223h-cpwr", "GHSA-3wqc-mwfx-672p", "GHSA-42cj-m3vj-89wv", "GHSA-42x2-976f-ph52", "GHSA-468w-8x39-gj5v", "GHSA-46wh-3698-f2cx", "GHSA-4hjq-9h5c-252j", "GHSA-4mr2-fg2p-w63c", "GHSA-4vwx-54mw-vqfw", "GHSA-53qr-784g-cj35", "GHSA-5423-jcjm-2gpv", "GHSA-5m6w-wvh7-57vm", "GHSA-5r4w-85f3-pw66", "GHSA-5w68-77r2-r64c", "GHSA-62c8-mh53-4cqv", "GHSA-62fc-8686-hfmq", "GHSA-6384-m2mw-rf54", "GHSA-6765-c87h-8mrf", "GHSA-67jx-r9pv-98rj", "GHSA-6fwg-jrfw-ff7p", "GHSA-6jwx-7vp4-9847", "GHSA-6p68-w45g-48j7", "GHSA-6p8f-p8j2-rqmv", "GHSA-6x2q-h3cr-8j2h", "GHSA-7f4j-64p6-5h5v", "GHSA-7ghq-v6jf-g56c", "GHSA-7hj9-rv74-5g92", "GHSA-7jmw-8259-q9jx", "GHSA-7v4p-328v-8v5g", "GHSA-7vww-mvcr-x6vj", "GHSA-89p3-4642-cr2w", "GHSA-8fcf-v89g-xpg6", "GHSA-8g85-whqh-cr2f", "GHSA-8q2w-wr49-whqj", "GHSA-8rxv-jg7p-wvg3", "GHSA-92mv-8f8w-wq52", "GHSA-9657-c2gv-wjpj", "GHSA-96qj-4jj5-wcjc", "GHSA-9cr8-q42q-g8m7", "GHSA-c6hx-pjc3-7fqr", "GHSA-ccgh-9g52-6vwg", "GHSA-cjr6-pf59-jq29", "GHSA-cp28-5662-543f", "GHSA-cw35-4q88-3rmp", "GHSA-cwjm-3f7h-9hwq", "GHSA-cxjq-mrr5-89rv", "GHSA-f52w-8j3h-j724", "GHSA-f7cq-5v43-8pwp", "GHSA-fgjj-px3w-67xx", "GHSA-fh26-gfpp-7xxx", "GHSA-fvhj-4qfh-q2hm", "GHSA-fw45-f5q2-2p4x", "GHSA-g3hg-j4jv-cwfr", "GHSA-g55h-rg46-x9c5", "GHSA-gm3x-23wp-hc2c", "GHSA-gv8r-9rw9-9697", "GHSA-gxrv-wf35-62w9", "GHSA-h2ph-vhm7-g4hp", "GHSA-h422-c34x-hh7w", "GHSA-h924-8g65-j9wg", "GHSA-hrhx-6h34-j5hc", "GHSA-hrpp-p4fc-wwf8", "GHSA-hxr6-2p24-hf98", "GHSA-j994-9gqj-9hwq", "GHSA-m3gr-xf9r-m4pm", "GHSA-m6wx-622r-48r9", "GHSA-mhjw-hmjv-p99x", "GHSA-mr26-95m4-7g93", "GHSA-mwrr-6hp4-pxr6", "GHSA-p6hg-qh38-555r", "GHSA-p8wx-ph99-xgcr", "GHSA-p956-6gvv-mxqp", "GHSA-q6gg-9f92-r9wg", "GHSA-qm9f-w54v-q2qh", "GHSA-qq9q-x9w4-chhj", "GHSA-qqjf-53cj-pwvv", "GHSA-qr99-7898-vr7c", "GHSA-qvj7-gq9c-hp7q", "GHSA-rf44-j88r-hh8c", "GHSA-rh7m-2m44-x32f", "GHSA-rr42-h8r2-f28g", "GHSA-rv2h-qh7j-xrjw", "GHSA-rvj4-q8q5-8grf", "GHSA-v67p-phpq-fc8x", "GHSA-vrch-868g-9jx5", "GHSA-w4v4-9rw7-5326", "GHSA-wggr-xpvg-397w", "GHSA-wvvq-wgcr-9q48", "GHSA-ww7c-q3mv-xx22", "GHSA-x5pf-cqh3-2gv8", "GHSA-x677-9fxg-v5c5", "GHSA-xf64-8mw2-4gr2", "GHSA-xhjw-95fp-8vgq", "GHSA-xv5x-242w-7hf7", "GHSA-xw98-5q62-jx94"]
+    },
+    "authentik": {
+      "github": "goauthentik/authentik",
+      "version": "2026.11.0",
+      "pin": "sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398",
+      "reviewed": "version/2026.11.0",
+      "releases": "releases",
+      "licence_sha": "66089a4c2afa9b024f52507c51e3413975670b3a",
+      "advisories": ["GHSA-2xrw-5f2x-m56j", "GHSA-35v6-hv2g-6992", "GHSA-3q5w-6m3x-64gj", "GHSA-3v9h-3hrm-29cx", "GHSA-3wf5-rj6w-7527", "GHSA-3xf5-pqvf-rqq3", "GHSA-4v4x-x5pr-8gp2", "GHSA-4x4c-384x-386f", "GHSA-55mc-jpww-xm3p", "GHSA-5wcc-hf24-rf5h", "GHSA-6v2c-352p-ghmw", "GHSA-7jxf-mmg9-9hg7", "GHSA-8gfm-pr6x-pfh9", "GHSA-995q-72cw-cfw3", "GHSA-9g4j-v8w5-7x42", "GHSA-9qwp-jf7p-vr7h", "GHSA-9r9v-255q-7ffr", "GHSA-9wj8-xv4r-qwrp", "GHSA-c3m2-jqmq-pvp3", "GHSA-c78c-2r9w-p7x4", "GHSA-ch7q-53v8-73pc", "GHSA-cmxp-jcw7-jjjv", "GHSA-cqj8-fxxf-9pg7", "GHSA-cxwx-9x59-28qm", "GHSA-fj56-5763-j8pp", "GHSA-fm34-v8xq-f2c3", "GHSA-g9hc-mm35-wh9v", "GHSA-h6c5-mpvq-j4jc", "GHSA-h6x7-hjjc-wjc9", "GHSA-h8ff-c3h7-2gf8", "GHSA-hhpc-rqgm-pxj4", "GHSA-hmrg-vpp4-gj88", "GHSA-hp5v-fgcf-jhrh", "GHSA-hv8r-6w7p-mpc5", "GHSA-j3px-vjgh-6p6f", "GHSA-jh35-c4cc-wjm4", "GHSA-jq3m-37m7-gp45", "GHSA-jw8g-8f5p-9pwm", "GHSA-m9h4-7j9c-55x9", "GHSA-mjfw-54m5-fvjf", "GHSA-mrx3-gxjx-hjqj", "GHSA-p6p8-f853-9g2p", "GHSA-p8h5-jjx3-27hf", "GHSA-pcqx-8jx6-68x4", "GHSA-pgff-5mx8-fqj3", "GHSA-pvq8-8pj6-m4r4", "GHSA-qgqp-xh8r-v73r", "GHSA-qvxx-mfm6-626f", "GHSA-qxqc-27pr-wgc8", "GHSA-rjpr-7w8c-gv3j", "GHSA-rjvp-29xq-f62w", "GHSA-rv9x-92g6-9cpf", "GHSA-v6m7-8j37-8f4v", "GHSA-vmf9-6pcv-xr87", "GHSA-wr38-7xg8-fqxr", "GHSA-wr3v-9p2c-chx7", "GHSA-xp7f-xjjx-gwm8", "GHSA-xr73-jq5p-ch8r"]
+    },
+    "prometheus": {
+      "github": "prometheus/prometheus",
+      "version": "3.17.0",
+      "pin": "sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+      "reviewed": "v3.17.0",
+      "releases": "releases",
+      "licence_sha": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "advisories": ["GHSA-4v48-4q5m-8vx4", "GHSA-8rm2-7qqf-34qm", "GHSA-fw8g-cg8f-9j28", "GHSA-vffh-x6r8-xx99", "GHSA-vx57-7f4q-fpc7", "GHSA-wg65-39gg-5wfj"]
+    },
+    "grafana": {
+      "github": "grafana/grafana",
+      "version": "13.4.0",
+      "pin": "sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+      "reviewed": "v13.4.0",
+      "releases": "releases",
+      "licence_sha": "be3f7b28e564e7dd05eaf59d64adba1a4065ac0e",
+      "advisories": ["GHSA-2j8f-6whh-frc8", "GHSA-2x6g-h2hg-rq84", "GHSA-3j9m-hcv9-rpj8", "GHSA-3p62-42x7-gxg5", "GHSA-4724-7jwc-3fpw", "GHSA-5hcf-rqj9-xh96", "GHSA-63g3-9jq3-mccv", "GHSA-69j6-29vr-p3j9", "GHSA-7533-c8qv-jm9m", "GHSA-7rqg-hjwc-6mjf", "GHSA-82gq-xfg3-5j7v", "GHSA-8pjx-jj86-j47p", "GHSA-8wjh-59cw-9xh4", "GHSA-8xmm-x63g-f6xv", "GHSA-9rrr-6fq2-4f99", "GHSA-c3q8-26ph-9g2q", "GHSA-cmf4-h3xc-jw8w", "GHSA-ff5c-938w-8c9q", "GHSA-gj7m-853r-289r", "GHSA-jv32-5578-pxjc", "GHSA-mpwp-42x6-4wmx", "GHSA-mx47-6497-3fv2", "GHSA-p978-56hq-r492", "GHSA-rhxj-gh46-jvw8", "GHSA-vqc4-mpj8-jxch", "GHSA-vw7q-p2qg-4m5f", "GHSA-x744-mm8v-vpgr", "GHSA-xc3p-28hw-q24g"]
+    },
+    "loki": {
+      "github": "grafana/loki",
+      "version": "3.7.11",
+      "pin": "sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+      "reviewed": "v3.7.11",
+      "releases": "releases",
+      "licence_sha": "be3f7b28e564e7dd05eaf59d64adba1a4065ac0e",
+      "advisories": []
+    },
+    "alloy": {
+      "github": "grafana/alloy",
+      "version": "1.23.0",
+      "pin": "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
+      "reviewed": "v1.23.0",
+      "releases": "releases",
+      "licence_sha": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+      "advisories": []
+    },
+    "node-exporter": {
+      "github": "prometheus/node_exporter",
+      "version": "1.13.1",
+      "pin": "sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe",
+      "reviewed": "v1.13.1",
+      "releases": "releases",
+      "licence_sha": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "advisories": []
+    },
+    "cadvisor": {
+      "github": "google/cadvisor",
+      "version": "0.61.1",
+      "pin": "sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916",
+      "reviewed": "v0.61.1",
+      "releases": "releases",
+      "licence_sha": "97cec18e875b45737d6c14701b93102f9f33c1b8",
+      "advisories": []
     }
   }
 }

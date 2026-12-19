@@ -1,0 +1,57 @@
+# Flyp test system: authentik, the sign-in service. Settings: deployment/base/authentik/README.md.
+# No Redis: authentik has kept its cache, tasks and sessions in PostgreSQL since 2025.10.
+name: flyp-authentik
+x-authentik: &authentik
+  image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+  restart: unless-stopped
+  labels: &labels
+    flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+  env_file:
+    - ${FLYP_SECRETS:-/opt/flyp/secrets}/authentik/authentik.env
+  environment:
+    AUTHENTIK_POSTGRESQL__HOST: flyp-postgres
+    AUTHENTIK_POSTGRESQL__NAME: authentik
+    AUTHENTIK_POSTGRESQL__USER: authentik
+    AUTHENTIK_WEB__BASE_URL: https://auth.${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}
+    AUTHENTIK_BOOTSTRAP_EMAIL: ${FLYP_ADMIN_EMAIL:?FLYP_ADMIN_EMAIL}
+    AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+    AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+    AUTHENTIK_LOG_LEVEL: ${FLYP_AUTHENTIK_LOG_LEVEL:-info}
+    FLYP_TEST_DOMAIN: ${FLYP_TEST_DOMAIN:?FLYP_TEST_DOMAIN}
+    FLYP_SESSION_HOURS: ${FLYP_SESSION_HOURS:-12}
+  volumes:
+    - ./blueprints:/blueprints/flyp:ro
+    - ${FLYP_SECRETS:-/opt/flyp/secrets}/authentik/blueprints:/blueprints/flyp-clients:ro
+  networks: [flyp]
+services:
+  server:
+    <<: *authentik
+    container_name: flyp-authentik-server
+    command: server
+    mem_limit: ${FLYP_AUTHENTIK_SERVER_MEMORY:-1g}
+    healthcheck:
+      test: [CMD, ak, healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    labels:
+      <<: *labels
+      traefik.enable: "true"
+      traefik.http.routers.flyp-auth.rule: Host(`auth.${FLYP_TEST_DOMAIN}`)
+      traefik.http.services.flyp-auth.loadbalancer.server.port: "9000"
+  worker:
+    <<: *authentik
+    container_name: flyp-authentik-worker
+    command: worker
+    mem_limit: ${FLYP_AUTHENTIK_WORKER_MEMORY:-1g}
+    healthcheck:
+      test: [CMD, ak, healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+networks:
+  flyp:
+    external: true

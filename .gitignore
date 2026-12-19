@@ -19,3 +19,6 @@ backups/
 *.private.yaml
 *.private.yml
 *.private.log
+
+# Machine-specific settings of the test system (see deployment/test/flyp-test.env.example)
+deployment/test/*.env
