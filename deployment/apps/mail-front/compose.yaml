@@ -1,0 +1,33 @@
+# The mail front (P3): one Stalwart per server that receives all mail for the Flyp mail domain and hands each
+# message to the recipient's own Stalwart inside their locked space. It holds no mailboxes.
+# Started by `deployment/apps/flyp_apps.py shared up`, which writes the .env next to this file from the settings
+# (defaults and ranges in flyp_apps.py, SETTINGS) and configures the front through Stalwart's admin API.
+name: flyp-mail-front
+
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v1.3.0@sha256:cacbe5805cbf152002b1824421062b068e3940f5a55f329545f6caf078190f65
+    container_name: flyp-mail-front
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${FLYP_SECRETS:?}/apps/mail-front/stalwart.env
+    volumes:
+      - ${FLYP_APPS_ROOT:?}/shared/mail-front/etc:/etc/stalwart
+      - ${FLYP_APPS_ROOT:?}/shared/mail-front/data:/var/lib/stalwart
+    # SMTP only. Which senders it accepts (the home network and the spaces, for known Flyp addresses only) is
+    # decided inside Stalwart (flyp_apps.py, front_rules): Docker's published ports bypass the host firewall.
+    ports:
+      - ${FLYP_MAIL_FRONT_BIND:?}:${FLYP_MAIL_FRONT_SMTP_PORT:?}:25
+    mem_limit: ${FLYP_MEM_MAIL_FRONT:?}
+    networks:
+      flyp: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+networks:
+  flyp:
+    external: true

@@ -1,0 +1,46 @@
+# Office editing (P3): ONLYOFFICE Docs, shared once per server. Every space's Nextcloud opens documents here and
+# signs each request with the shared key (JWT); the editor fetches and saves files through the space's Nextcloud
+# on the internal network. Its database is on the shared PostgreSQL server.
+name: flyp-office
+
+services:
+  onlyoffice:
+    image: onlyoffice/documentserver:10.0.0@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+    container_name: flyp-onlyoffice
+    restart: unless-stopped
+    env_file:
+      - ${FLYP_SECRETS:?}/apps/office/onlyoffice.env
+    environment:
+      JWT_ENABLED: "true"
+      DB_TYPE: postgres
+      DB_HOST: ${FLYP_POSTGRES_HOST:?}
+      DB_PORT: "5432"
+      DB_NAME: flyp_onlyoffice
+      DB_USER: flyp_onlyoffice
+      # The editor fetches files from each space's Nextcloud on the internal network.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      ALLOW_META_IP_ADDRESS: "false"
+    volumes:
+      - ${FLYP_APPS_ROOT:?}/shared/office/data:/var/www/onlyoffice/Data
+      - ${FLYP_APPS_ROOT:?}/shared/office/logs:/var/log/onlyoffice
+    mem_limit: ${FLYP_MEM_ONLYOFFICE:?}
+    networks:
+      flyp: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 20
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-onlyoffice.rule: Host(`${FLYP_OFFICE_HOST:?}`)
+      traefik.http.routers.flyp-onlyoffice.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT:?}
+      traefik.http.routers.flyp-onlyoffice.tls: "true"
+      traefik.http.services.flyp-onlyoffice.loadbalancer.server.port: "80"
+      traefik.http.middlewares.flyp-onlyoffice-proto.headers.customrequestheaders.X-Forwarded-Proto: https
+      traefik.http.routers.flyp-onlyoffice.middlewares: flyp-onlyoffice-proto
+
+networks:
+  flyp:
+    external: true

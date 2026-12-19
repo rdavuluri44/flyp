@@ -23,6 +23,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Work list and records](operations-work-list-and-records.md) | P items, decisions, the public and private records |
 | [Release and promotion](operations-release-and-promotion.md) | Branch, checks, review, merge |
 | [Open source and upstream watch](operations-open-source.md) | Credits, tracking, releases, advisories, licences |
+| [Apps and locked spaces](apps-and-spaces.md) | The space template, the mail front, chat, office editing, sign-in for the apps |
 | [Sign-in and locked spaces](sign-in-and-locked-spaces.md) | Passkeys with PRF, wrapped space keys, sessions, the duress PIN (web client) |
 | [Unified Threaded Communication](unified-threaded-communication.md) | The UTC index, taking in mail and chat, the screener, contact cards, subjects, replies |
 | [The test system](operations-test-system.md) | Proxy and certificates, shared database, sign-in, monitoring |

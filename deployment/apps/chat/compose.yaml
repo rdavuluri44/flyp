@@ -1,0 +1,61 @@
+# Chat (P3): Synapse with the Matrix Authentication Service (MAS), shared once per server. People sign in through
+# MAS, which sends them to authentik. The configuration files are written by `deployment/apps/flyp_apps.py shared up`
+# into ${FLYP_APPS_ROOT}/shared/chat (secrets inside them; the folder is root-only), together with one registration
+# file per space bridge (appservices/).
+name: flyp-chat
+
+services:
+  synapse:
+    image: ghcr.io/element-hq/synapse:v1.167.0@sha256:f71842bcef5d2b5e233944500f60ac1e11220425dccb125f8e1212ec25e3138a
+    container_name: flyp-synapse
+    restart: unless-stopped
+    environment:
+      SYNAPSE_CONFIG_PATH: /config/homeserver.yaml
+    volumes:
+      - ${FLYP_APPS_ROOT:?}/shared/chat/synapse:/config:ro
+      - ${FLYP_APPS_ROOT:?}/shared/chat/appservices:/appservices:ro
+      - ${FLYP_APPS_ROOT:?}/shared/chat/synapse-data:/data
+    mem_limit: ${FLYP_MEM_SYNAPSE:?}
+    networks:
+      flyp: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8008/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-synapse.rule: Host(`${FLYP_CHAT_HOST:?}`)
+      traefik.http.routers.flyp-synapse.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT:?}
+      traefik.http.routers.flyp-synapse.tls: "true"
+      traefik.http.services.flyp-synapse.loadbalancer.server.port: "8008"
+
+  mas:
+    image: ghcr.io/element-hq/matrix-authentication-service:1.31.0@sha256:6010a05083a0a05458acbd534a55d040e73a3ea181a2c2f0b1c1abc7a2c37469
+    container_name: flyp-mas
+    restart: unless-stopped
+    command: ["server", "--config", "/config/config.yaml"]
+    volumes:
+      - ${FLYP_APPS_ROOT:?}/shared/chat/mas:/config:ro
+      # The test system's own certificate authority, so MAS can reach authentik over HTTPS.
+      - ${FLYP_APPS_ROOT:?}/ca/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    mem_limit: ${FLYP_MEM_MAS:?}
+    networks:
+      flyp: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: flyp
+      traefik.http.routers.flyp-mas.rule: Host(`${FLYP_CHAT_ACCOUNT_HOST:?}`)
+      traefik.http.routers.flyp-mas.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT:?}
+      traefik.http.routers.flyp-mas.tls: "true"
+      traefik.http.services.flyp-mas.loadbalancer.server.port: "8080"
+      # Apps sign in on the chat address too: these paths belong to MAS (MSC3861).
+      traefik.http.routers.flyp-mas-compat.rule: Host(`${FLYP_CHAT_HOST:?}`) && (PathRegexp(`^/_matrix/client/(r0|v3)/(login|logout|refresh)`))
+      traefik.http.routers.flyp-mas-compat.entrypoints: ${FLYP_TRAEFIK_ENTRYPOINT:?}
+      traefik.http.routers.flyp-mas-compat.tls: "true"
+      traefik.http.routers.flyp-mas-compat.service: flyp-mas
+
+networks:
+  flyp:
+    external: true
