@@ -4,6 +4,7 @@
 	import { createFlow, NO_PRF } from '../lib/flow';
 	import { explain } from '../lib/messages';
 	import { createPasskey, passkeysAvailable, usePasskey } from '../lib/webauthn';
+	import Utc from '../lib/Utc.svelte';
 
 	type View = 'loading' | 'signin' | 'register' | 'setup' | 'locked' | 'home' | 'duress' | 'unsupported';
 
@@ -204,7 +205,7 @@
 		{#if space.state === 'closed_by_duress'}
 			<p>This space is closed. If you nominated key-trustees, you can ask them to help you recover it.</p>
 		{:else}
-			<p class="next">Unified Threaded Communication comes next.</p>
+			<Utc {api} />
 			<section aria-labelledby="pk">
 				<h2 id="pk">Your passkeys</h2>
 				<ul>
@@ -271,7 +272,7 @@
 		color: #fff;
 	}
 	main {
-		max-width: 36rem;
+		max-width: 48rem;
 		margin: 2rem auto;
 		padding: 0 1.25rem;
 	}
@@ -325,11 +326,6 @@
 	.error {
 		color: #a40000;
 		border-left: 4px solid #a40000;
-		padding-left: 0.75rem;
-	}
-	.next {
-		font-size: 1.2rem;
-		border-left: 4px solid var(--brand-accent, #e8731a);
 		padding-left: 0.75rem;
 	}
 	.duress {

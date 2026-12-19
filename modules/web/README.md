@@ -3,10 +3,15 @@
 ## Purpose
 
 The browser side of Flyp: sign-in and registration with passkeys, registering a second passkey, unlocking the
-user's space in the browser, and the duress message. For now the signed-in home page only says "Unified Threaded
-Communication comes next".
+user's space in the browser, and the duress message. After sign-in the home page shows **Messages**, the Unified
+Threaded Communication screens (`src/lib/Utc.svelte`, calls in `src/lib/utc.ts`): threads by contact and by subject,
+one thread with mail and chat items together (sender, channel, time), adding items to subjects, the reply box (which
+says whether the reply goes by mail or in the same chat), Requests (accept, file into a subject, block), Junk (not
+junk) and the contact card (rename, identities, "maybe the same person" suggestions, link, add an address or number,
+block on every channel). All the work happens on the server; the browser only shows and asks.
 
-The workflow and its rules: [sign-in and locked spaces](../../docs/guides/sign-in-and-locked-spaces.md).
+The workflows and their rules: [sign-in and locked spaces](../../docs/guides/sign-in-and-locked-spaces.md),
+[Unified Threaded Communication](../../docs/guides/unified-threaded-communication.md).
 
 ## How the space key is handled
 
@@ -39,7 +44,7 @@ come from `/api/session` and `/api/settings`.
 ```sh
 npm ci
 npm test          # Vitest: crypto helpers (with a fixed vector shared with the API's Python tests), passkey
-                  # serialisation, the browser workflow against a pretend server
+                  # serialisation, the browser workflow against a pretend server, UTC helpers and calls
 npm run check     # svelte-check (types)
 npm run build     # static single-page app in build/, served by the Flyp API
 npm run dev       # http://localhost:5173, with /api proxied to the API on port 8000

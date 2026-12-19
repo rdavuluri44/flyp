@@ -79,6 +79,52 @@
       "licence_sha": "a426ef259d6c5d705e9c1405075c3b318093c65e",
       "advisories": []
     },
+    "httpx": {
+      "github": "encode/httpx",
+      "version": "0.29.0",
+      "reviewed": "0.29.0",
+      "releases": "releases",
+      "licence_sha": "ab79d16a3f4c6c894c028d1f7431811e8711b42b",
+      "advisories": []
+    },
+    "matrix-js-sdk": {
+      "github": "matrix-org/matrix-js-sdk",
+      "version": "45.2.0",
+      "reviewed": "v45.2.0",
+      "releases": "releases",
+      "licence_sha": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+      "advisories": [
+        "GHSA-jx97-gwvc-pfxx",
+        "GHSA-mp7c-m3rh-r56v",
+        "GHSA-xvg8-m4x3-w6xr",
+        "GHSA-vhr5-g3pm-49fm",
+        "GHSA-6g67-q39g-r79q",
+        "GHSA-mwq8-fjpf-c2gr",
+        "GHSA-6263-x97c-c4gg",
+        "GHSA-hvv8-5v86-r45x",
+        "GHSA-rfv9-x7hh-xc32",
+        "GHSA-r48r-j8fx-mq2c",
+        "GHSA-5w8r-8pgj-5jmf",
+        "GHSA-4jf8-g8wp-cx7c",
+        "GHSA-23cm-x6j7-6hq3"
+      ]
+    },
+    "matrix-sdk-crypto-wasm": {
+      "github": "matrix-org/matrix-sdk-crypto-wasm",
+      "version": "19.2.0",
+      "reviewed": "v19.3.0",
+      "releases": "releases",
+      "licence_sha": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+      "advisories": []
+    },
+    "fake-indexeddb": {
+      "github": "dumbmatter/fakeIndexedDB",
+      "version": "6.2.9",
+      "reviewed": "v6.2.9",
+      "releases": "releases",
+      "licence_sha": "ad44ec8ca3641cddb7e580ade97f9244b71ad40b",
+      "advisories": []
+    },
     "traefik": {
       "github": "traefik/traefik",
       "version": "3.8.2",

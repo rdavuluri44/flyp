@@ -37,11 +37,16 @@ def test_environment_out_of_range_stops_start():
 def test_readme_and_guide_list_every_setting_and_refusal_code():
     readme = (ROOT / 'modules/flyp-api/README.md').read_text(encoding='utf-8')
     guide = (ROOT / 'docs/guides/sign-in-and-locked-spaces.md').read_text(encoding='utf-8')
+    utc_guide = (ROOT / 'docs/guides/unified-threaded-communication.md').read_text(encoding='utf-8')
     for name, s in SETTINGS.items():
         line = next((x for x in readme.splitlines() if f'`FLYP_{name.upper()}`' in x), '')
         assert f'| {s.default} |' in line and f'{s.minimum} to {s.maximum}' in line, name
-        assert f'`{name}`' in guide, name
+        assert f'`{name}`' in (utc_guide if name.startswith('utc_') else guide), name
     code = (ROOT / 'modules/flyp-api/flyp_api/app.py').read_text(encoding='utf-8')
     code += (ROOT / 'modules/flyp-api/flyp_api/security.py').read_text(encoding='utf-8')
     for refusal in set(re.findall(r"Refusal\('([a-z_]+)'", code)) | {'origin_refused'}:
         assert f'`{refusal}`' in guide, refusal
+    utc_code = ''.join(p.read_text(encoding='utf-8')
+                       for p in (ROOT / 'modules/flyp-api/flyp_api/utc').glob('*.py'))
+    for refusal in set(re.findall(r"Refusal\('([a-z_]+)'", utc_code)):
+        assert f'`{refusal}`' in utc_guide, refusal

@@ -40,6 +40,40 @@ SETTINGS: dict[str, Setting] = {s.name: s for s in (
             'How long a passkey challenge (registration or sign-in) stays valid'),
     Setting('duress_pin_min_length', 6, 6, 12, 'digits',
             'Shortest duress PIN accepted (digits only)'),
+    # Unified Threaded Communication (docs/guides/unified-threaded-communication.md)
+    Setting('utc_mail_poll_seconds', 30, 5, 600, 'seconds',
+            "How often the server asks each space's mail server for new and changed mail"),
+    Setting('utc_chat_wait_seconds', 30, 5, 120, 'seconds',
+            'How long one Matrix sync waits for new chat events before asking again'),
+    Setting('utc_first_import_days', 30, 1, 365, 'days',
+            'How far back mail is taken in the first time a space is indexed'),
+    Setting('utc_preview_chars', 200, 80, 500, 'characters',
+            'Length of the short preview the index keeps of each message'),
+    Setting('utc_junk_days', 30, 7, 365, 'days',
+            'Junk items leave the index this long after they arrived (the mail itself stays in the mail server)'),
+    Setting('utc_reply_max_chars', 10000, 500, 100000, 'characters',
+            'Longest reply the reply box sends'),
+    Setting('utc_search_text_chars', 20000, 0, 100000, 'characters',
+            "Message text kept per item for search only (0: search covers subjects, people and the short preview)"),
+    Setting('utc_search_max_results', 50, 10, 200, 'results',
+            'Most messages one search returns (people and subjects are capped the same)'),
+    Setting('utc_attachment_max_mb', 25, 1, 200, 'MB',
+            "Largest attachment filed into the space's Nextcloud or Paperless; larger ones stay in their source"),
+    Setting('utc_attachment_poll_seconds', 30, 5, 600, 'seconds',
+            'How often waiting attachments are filed (and Paperless asked whether it took a document in)'),
+    Setting('utc_documents_poll_seconds', 120, 30, 3600, 'seconds',
+            "How often each space's Paperless is asked for documents added, changed or deleted since the last round "
+            "(paper mail and other documents into threads) and the owners' Paperless accounts are given access"),
+    Setting('utc_task_excerpt_chars', 300, 0, 2000, 'characters',
+            "Message text copied into a task's description when a task is made from it (0: none, only the link back)"),
+    Setting('utc_task_cache_seconds', 60, 0, 3600, 'seconds',
+            "How long a task's title, due date and done state, as read from the space's Vikunja, are shown before "
+            'an opened thread asks Vikunja again (0: every time)'),
+    Setting('utc_suggest_tasks', 1, 0, 1, 'on (1) or off (0)',
+            'Task suggestions on incoming messages, for the whole server (each space can also switch them off in '
+            'spaces.json, `suggest_tasks`)'),
+    Setting('utc_suggest_days_ahead', 365, 7, 1095, 'days',
+            'Furthest a date found in a message may lie ahead to become a suggested due date (further: no due date)'),
 )}
 
 
@@ -65,6 +99,8 @@ class Deployment:
     database_url: str = 'sqlite+aiosqlite:///./flyp-api-dev.sqlite'
     cookie_secure: bool = True
     static_dir: str = ''
+    utc_spaces_file: str = ''
+    utc_internal_secret_file: str = ''
 
 
 @dataclass(frozen=True)
@@ -116,5 +152,7 @@ def from_environment(env: os._Environ | dict[str, str] = os.environ) -> Config:
         database_url=database_url,
         cookie_secure=env.get('FLYP_COOKIE_SECURE', '1') != '0',
         static_dir=env.get('FLYP_STATIC_DIR', ''),
+        utc_spaces_file=env.get('FLYP_UTC_SPACES_FILE', ''),
+        utc_internal_secret_file=env.get('FLYP_UTC_INTERNAL_SECRET_FILE', ''),
     )
     return Config(deployment, values)
