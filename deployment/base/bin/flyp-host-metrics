@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Flyp test system: host facts for Prometheus, written for node_exporter's textfile collector.
+#
+#   flyp-host-metrics host    # containers, ZFS pools, the SSD copy job (every minute, flyp-host-metrics.timer)
+#   flyp-host-metrics smart   # SMART status of every disk (every 30 minutes, flyp-smart-metrics.timer)
+#
+# Settings come from /etc/default/flyp-host-metrics: FLYP_BASE_ROOT, FLYP_ZFS_POOLS (space-separated, empty = off),
+# FLYP_COPY_UNIT (empty = off), FLYP_SMART_DEVICES (space-separated, empty = every disk smartctl finds),
+# FLYP_TEST_DOMAIN, FLYP_UPTIME_SPACES (space-separated; empty = every folder in FLYP_SPACES_DIR, default
+# /opt/flyp/test/apps/spaces) and FLYP_UPTIME_EXTRA (space-separated name|address|module entries) for the uptime
+# targets written to FLYP_BASE_ROOT/data/uptime/targets.json.
+# Metric names and alerts: deployment/base/monitoring/README.md.
+set -uo pipefail
+BASE=${FLYP_BASE_ROOT:-/opt/flyp/test/base}
+OUT=$BASE/data/textfile
+STATE=$BASE/data/state
+mkdir -p "$OUT" "$STATE"
+
+label() { local v=${1//\\/\\\\}; v=${v//\"/\\\"}; printf '%s' "$v"; }
+publish() { # name: move the collected file into place atomically
+  chmod 644 "$OUT/$1.prom.tmp" && mv "$OUT/$1.prom.tmp" "$OUT/$1.prom"
+}
+
+host() {
+  local f=$OUT/host.prom.tmp
+  {
+    echo '# HELP flyp_container_running 1 when the container is running.'
+    echo '# TYPE flyp_container_running gauge'
+    echo '# HELP flyp_container_healthy 1 healthy, 0 unhealthy; absent when the container has no health check.'
+    echo '# TYPE flyp_container_healthy gauge'
+    echo '# HELP flyp_container_restarts_total Restarts counted by Docker.'
+    echo '# TYPE flyp_container_restarts_total counter'
+    docker ps -aq --filter name='^flyp-' | xargs -r docker inspect \
+      -f '{{.Name}} {{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' |
+    while read -r name running health restarts; do
+      name=${name#/}
+      echo "flyp_container_running{name=\"$(label "$name")\"} $([[ $running == true ]] && echo 1 || echo 0)"
+      case $health in
+        healthy) echo "flyp_container_healthy{name=\"$(label "$name")\"} 1";;
+        unhealthy) echo "flyp_container_healthy{name=\"$(label "$name")\"} 0";;
+      esac
+      echo "flyp_container_restarts_total{name=\"$(label "$name")\"} $restarts"
+    done
+
+    if [[ -n ${FLYP_ZFS_POOLS:-} ]] && command -v zpool >/dev/null; then
+      echo '# HELP flyp_zpool_online 1 when the pool state is ONLINE.'
+      echo '# TYPE flyp_zpool_online gauge'
+      echo '# HELP flyp_zpool_errors Read, write and checksum errors over all devices, plus known data errors.'
+      echo '# TYPE flyp_zpool_errors gauge'
+      echo '# HELP flyp_zpool_capacity_ratio Allocated share of the pool.'
+      echo '# TYPE flyp_zpool_capacity_ratio gauge'
+      for pool in $FLYP_ZFS_POOLS; do
+        local health cap errors status
+        health=$(zpool list -H -o health "$pool" 2>/dev/null || echo MISSING)
+        cap=$(zpool list -Hp -o capacity "$pool" 2>/dev/null | tr -d '%' || echo 0)
+        status=$(zpool status -p "$pool" 2>/dev/null)
+        errors=$(awk '/NAME +STATE +READ +WRITE +CKSUM/{t=1; next} t && NF>=5 && $3 ~ /^[0-9]+$/ {s+=$3+$4+$5} /^errors:/{t=0} END{print s+0}' <<<"$status")
+        grep -q '^errors: No known data errors' <<<"$status" || errors=$((errors + 1))
+        echo "flyp_zpool_online{pool=\"$(label "$pool")\",state=\"$(label "$health")\"} $([[ $health == ONLINE ]] && echo 1 || echo 0)"
+        echo "flyp_zpool_errors{pool=\"$(label "$pool")\"} $errors"
+        awk -v p="$(label "$pool")" -v c="${cap:-0}" 'BEGIN{printf "flyp_zpool_capacity_ratio{pool=\"%s\"} %.4f\n", p, c/100}'
+      done
+    fi
+
+    if [[ -n ${FLYP_COPY_UNIT:-} ]]; then
+      local unit=$FLYP_COPY_UNIT result active exit_ts last
+      result=$(systemctl show "$unit" -P Result 2>/dev/null)
+      active=$(systemctl show "$unit" -P ActiveState 2>/dev/null)
+      exit_ts=$(systemctl show "$unit" -P ExecMainExitTimestamp 2>/dev/null)
+      if [[ $result == success && -n $exit_ts && $active != failed ]]; then
+        date -d "$exit_ts" +%s > "$STATE/copy-last-success.tmp" 2>/dev/null && mv "$STATE/copy-last-success.tmp" "$STATE/copy-last-success"
+      fi
+      last=$(cat "$STATE/copy-last-success" 2>/dev/null || echo 0)
+      echo '# HELP flyp_copy_failed 1 when the copy job last ended in failure.'
+      echo '# TYPE flyp_copy_failed gauge'
+      echo "flyp_copy_failed{unit=\"$(label "$unit")\"} $([[ $active == failed || ( -n $result && $result != success ) ]] && echo 1 || echo 0)"
+      echo '# HELP flyp_copy_last_success_timestamp_seconds When the copy job last finished successfully (0: never seen).'
+      echo '# TYPE flyp_copy_last_success_timestamp_seconds gauge'
+      echo "flyp_copy_last_success_timestamp_seconds{unit=\"$(label "$unit")\"} $last"
+    fi
+    echo '# HELP flyp_host_metrics_last_run_timestamp_seconds When these host checks last ran.'
+    echo '# TYPE flyp_host_metrics_last_run_timestamp_seconds gauge'
+    echo "flyp_host_metrics_last_run_timestamp_seconds $(date +%s)"
+  } > "$f"
+  publish host
+}
+
+uptime_targets() { # the uptime probes Alloy runs: fixed ones and each space's apps, as JSON for Alloy
+  local d=${FLYP_TEST_DOMAIN:-} dir=$BASE/data/uptime spaces
+  [[ -n $d ]] || return 0
+  mkdir -p "$dir"
+  spaces=${FLYP_UPTIME_SPACES:-$(find "${FLYP_SPACES_DIR:-/opt/flyp/test/apps/spaces}" -mindepth 1 -maxdepth 1 -type d \
+           -printf '%f\n' 2>/dev/null | grep -E '^[a-z][a-z0-9-]*$' | sort)}
+  {
+    printf '%s\n' \
+      "authentik|https://auth.$d/-/health/live/|http_2xx" \
+      "grafana|https://grafana.$d/api/health|http_2xx" \
+      "flyp-api|http://flyp-api:8000/api/health|http_2xx" \
+      "flyp-api-public|https://app.$d/api/health|http_2xx" \
+      "matrix|https://matrix.$d/_matrix/client/versions|http_2xx" \
+      "mas|http://flyp-mas:8081/health|http_2xx" \
+      "office|https://office.$d/healthcheck|http_2xx" \
+      "mail-front-smtp|flyp-mail-front:25|tcp_connect"
+    for s in $spaces; do
+      printf '%s\n' \
+        "files-$s|https://files-$s.$d/status.php|http_2xx" \
+        "tasks-$s|https://tasks-$s.$d/api/v1/info|http_2xx" \
+        "mail-$s|https://mail-$s.$d/healthz/live|http_2xx"
+    done
+    for extra in ${FLYP_UPTIME_EXTRA:-}; do printf '%s\n' "$extra"; done
+  } | jq -R -s -c 'split("\n") | map(select(length > 0) | split("|") | {name: .[0], address: .[1], module: .[2]})' \
+    > "$dir/targets.json.tmp" && chmod 644 "$dir/targets.json.tmp" && mv "$dir/targets.json.tmp" "$dir/targets.json"
+}
+
+smart() {
+  local f=$OUT/smart.prom.tmp devices ok=1
+  devices=${FLYP_SMART_DEVICES:-$(smartctl --scan 2>/dev/null | awk '{print $1}')}
+  {
+    echo '# HELP flyp_smart_warning smartctl exit status bits 2 to 7 (0: no warning). Bit 3 failing, 4 and 5 attributes at or past threshold, 6 error log entries, 7 self-test errors.'
+    echo '# TYPE flyp_smart_warning gauge'
+    echo '# HELP flyp_smart_attribute_raw Raw value of the SMART attributes that predict failure.'
+    echo '# TYPE flyp_smart_attribute_raw gauge'
+    for dev in $devices; do
+      local json rc model bits
+      json=$(smartctl -H -A -i -j "$dev" 2>/dev/null); rc=$?
+      if (( rc & 3 )); then ok=0; continue; fi
+      model=$(jq -r '.model_name // .scsi_model_name // "unknown"' <<<"$json" 2>/dev/null)
+      bits=$(( rc & 252 ))
+      echo "flyp_smart_warning{device=\"$(label "$dev")\",model=\"$(label "$model")\"} $bits"
+      jq -r --arg d "$(label "$dev")" '.ata_smart_attributes.table[]? | select(.id==5 or .id==187 or .id==188 or .id==197 or .id==198 or .id==199)
+        | "flyp_smart_attribute_raw{device=\"\($d)\",id=\"\(.id)\",name=\"\(.name)\"} \(.raw.value)"' <<<"$json" 2>/dev/null
+    done
+    echo '# HELP flyp_smart_read_ok 0 when a disk could not be read.'
+    echo '# TYPE flyp_smart_read_ok gauge'
+    echo "flyp_smart_read_ok $ok"
+    echo '# HELP flyp_smart_last_run_timestamp_seconds When SMART was last read.'
+    echo '# TYPE flyp_smart_last_run_timestamp_seconds gauge'
+    echo "flyp_smart_last_run_timestamp_seconds $(date +%s)"
+  } > "$f"
+  publish smart
+}
+
+case ${1:-} in
+  host) host; uptime_targets;;
+  smart) smart;;
+  *) echo "usage: flyp-host-metrics host|smart" >&2; exit 2;;
+esac

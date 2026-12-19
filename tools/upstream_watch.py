@@ -32,7 +32,8 @@ def fetch(url, data=None):
 
 
 def key(tag):
-    return tuple(int(part) for part in tag.lstrip('v').split('.'))
+    """Version tuple of a tag; a prefix before the first digit ("v", "version/") is ignored (P3)."""
+    return tuple(int(part) for part in re.sub(r'^\D*', '', tag).split('.'))
 
 
 def newest(source, get):

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Flyp test system: a person in authentik without a password, and a one-time link to register their passkey.
+
+    sudo new-person <username> "<Name>" [--group <authentik group>]...
+    sudo new-person --link <username>          # a new link for someone who lost their passkey
+
+1. Makes the user when missing (type internal, no password, in the group "Flyp family" and the listed groups);
+   an existing user keeps everything and only gains the listed groups.
+2. Writes a recovery link into FLYP_SECRETS/authentik/links/<username> (root, mode 600; never printed), valid for
+   FLYP_PASSKEY_LINK_HOURS hours (default 72, 1 to 168). Opened in a browser, it signs the person in once and shows
+   their settings; there they add a passkey (MFA devices, Enroll, Passkey). Give the link to the person through a
+   private channel; it works for anyone who has it until it is used or expires.
+Exit 2: bad arguments or a setting out of range. Exit 1: authentik refused, or a group does not exist.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+WORKER = os.environ.get('FLYP_AUTHENTIK_WORKER', 'flyp-authentik-worker')
+SECRETS = Path(os.environ.get('FLYP_SECRETS', '/opt/flyp/secrets'))
+LINKS = SECRETS / 'authentik' / 'links'
+USER = re.compile(r'^[a-z][a-z0-9._-]{0,63}$')
+SAFE = re.compile(r'^[^"\\\n\r\t]{1,150}$')
+
+
+def fail(message, code=2):
+    print('new-person: ' + message, file=sys.stderr)
+    sys.exit(code)
+
+
+def ak_shell(code):
+    result = subprocess.run(['docker', 'exec', '-i', WORKER, 'ak', 'shell'], input=code.encode(), capture_output=True)
+    if result.returncode:
+        fail('authentik shell failed: ' + (result.stderr.decode(errors='replace').strip().splitlines() or [''])[-1], 1)
+    return [line[6:] for line in result.stdout.decode(errors='replace').splitlines() if line.startswith('VALUE ')]
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        fail('run as root')
+    domain = os.environ.get('FLYP_TEST_DOMAIN', '')
+    if not re.match(r'^[a-z0-9][a-z0-9.-]*$', domain):
+        fail('FLYP_TEST_DOMAIN is not set')
+    hours = os.environ.get('FLYP_PASSKEY_LINK_HOURS', '72')
+    if not hours.isdigit() or not 1 <= int(hours) <= 168:
+        fail('FLYP_PASSKEY_LINK_HOURS=%s is outside 1..168' % hours)
+    link_only = argv[:1] == ['--link']
+    if link_only:
+        if len(argv) != 2:
+            fail('usage: new-person --link <username>')
+        username, name, groups = argv[1], None, []
+    else:
+        if len(argv) < 2:
+            fail('usage: new-person <username> "<Name>" [--group <group>]...')
+        username, name, rest, groups = argv[0], argv[1], argv[2:], []
+        while rest:
+            if rest[0] != '--group' or len(rest) < 2:
+                fail('unknown option ' + rest[0])
+            groups.append(rest[1])
+            rest = rest[2:]
+        if not SAFE.match(name) or not all(SAFE.match(g) for g in groups):
+            fail('quotes, backslashes, tabs and new lines are not allowed')
+    if not USER.match(username):
+        fail('bad user name (a-z, 0-9, . _ -; starts with a letter)')
+    out = ak_shell(f'''
+import json
+from datetime import timedelta
+from django.utils.timezone import now
+from authentik.core.models import Group, User, UserTypes
+from authentik.recovery.lib import create_recovery_token
+link_only = {link_only!r}
+user = User.objects.filter(username={json.dumps(username)}).first()
+result = {{"missing_groups": [], "made": False}}
+if user is None and link_only:
+    result["error"] = "no such user"
+else:
+    if user is None:
+        user = User.objects.create(username={json.dumps(username)}, name={json.dumps(name)}, type=UserTypes.INTERNAL)
+        result["made"] = True
+    if not link_only:
+        wanted = ["Flyp family"] + {json.dumps(groups)}
+        found = list(Group.objects.filter(name__in=wanted))
+        result["missing_groups"] = sorted(set(wanted) - {{g.name for g in found}})
+        for g in found:
+            g.users.add(user)
+    result["password"] = user.has_usable_password()
+    _, url = create_recovery_token(user, now() + timedelta(hours={int(hours)}), "new-person")
+    result["url"] = url
+print("VALUE " + json.dumps(result))
+''')
+    result = json.loads(out[0])
+    if result.get('error'):
+        fail(result['error'] + ': ' + username, 1)
+    LINKS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = LINKS / username
+    tmp = path.with_name(username + '.tmp')
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        f.write('https://auth.%s%s\n' % (domain, result['url']))
+    os.replace(tmp, path)
+    print('new-person: %s %s%s; passkey link (valid %s hours) in %s' % (
+        username, 'made' if result['made'] else 'exists',
+        ' (has a password)' if result['password'] else ', no password', hours, path))
+    if result['missing_groups']:
+        fail('no such group: ' + ', '.join(result['missing_groups']), 1)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

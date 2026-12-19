@@ -1,0 +1,39 @@
+# Flyp test system: the one shared PostgreSQL server. Settings: deployment/base/postgres/README.md.
+name: flyp-postgres
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    container_name: flyp-postgres
+    restart: unless-stopped
+    labels:
+      flyp.config-hash: ${FLYP_CONFIG_HASH:-none}
+    mem_limit: ${FLYP_POSTGRES_MEMORY:-1g}
+    shm_size: 128m
+    env_file:
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/db/postgres.env
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_INITDB_ARGS: --data-checksums
+    command:
+      - postgres
+      - -c
+      - max_connections=${FLYP_POSTGRES_MAX_CONNECTIONS:-200}
+      - -c
+      - shared_buffers=${FLYP_POSTGRES_SHARED_BUFFERS:-256MB}
+      - -c
+      - password_encryption=scram-sha-256
+    volumes:
+      - flyp-postgres-data:/var/lib/postgresql
+    networks: [flyp]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d postgres]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+volumes:
+  flyp-postgres-data:
+    name: flyp-postgres-data
+networks:
+  flyp:
+    external: true
