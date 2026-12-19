@@ -1,0 +1,10 @@
+[project]
+name = "flyp-api"
+version = "0.1.0"
+description = "Flyp API: passkeys with PRF, wrapped space keys, sessions, duress PIN"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

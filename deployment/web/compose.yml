@@ -1,0 +1,40 @@
+# Flyp test system: the Flyp API with the web client, at https://app.<FLYP_TEST_DOMAIN> (API under /api).
+# Deployed by deployment/web/deploy.sh; settings in modules/flyp-api/README.md.
+name: flyp-web
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: modules/flyp-api/Dockerfile
+    image: flyp-api:${FLYP_WEB_REVISION:-dev}
+    container_name: flyp-api
+    restart: unless-stopped
+    mem_limit: ${FLYP_API_MEMORY:-256m}
+    cpus: 1.0
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      FLYP_RP_ID: app.${FLYP_TEST_DOMAIN:?}
+      FLYP_RP_NAME: Flyp
+      FLYP_ORIGIN: https://app.${FLYP_TEST_DOMAIN:?}
+      FLYP_DATABASE_URL: postgresql+asyncpg://flyp_api:{password}@flyp-postgres:5432/flyp_api
+      FLYP_DATABASE_PASSWORD_FILE: /run/flyp/db-password
+      FLYP_SERVER_SECRET_FILE: /run/flyp/server-secret
+      FLYP_COOKIE_SECURE: '1'
+      # Operational settings (defaults in code; ranges in modules/flyp-api/README.md). Empty means the default.
+      FLYP_MIN_PASSKEYS: ${FLYP_MIN_PASSKEYS:-}
+      FLYP_DESKTOP_SESSIONS_MAX: ${FLYP_DESKTOP_SESSIONS_MAX:-}
+      FLYP_SESSION_IDLE_MINUTES: ${FLYP_SESSION_IDLE_MINUTES:-}
+      FLYP_SESSION_ABSOLUTE_HOURS: ${FLYP_SESSION_ABSOLUTE_HOURS:-}
+    volumes:
+      - ${FLYP_SECRETS:-/opt/flyp/secrets}/web/run:/run/flyp:ro
+    networks: [flyp]
+    labels:
+      traefik.enable: 'true'
+      traefik.http.routers.flyp-app.rule: Host(`app.${FLYP_TEST_DOMAIN:?}`)
+      traefik.http.services.flyp-app.loadbalancer.server.port: '8000'
+networks:
+  flyp:
+    external: true
